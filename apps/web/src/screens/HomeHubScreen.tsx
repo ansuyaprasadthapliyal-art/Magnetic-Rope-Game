@@ -1,5 +1,20 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
+import {
+  BellIcon,
+  CoinIcon,
+  CrownIcon,
+  DiamondIcon,
+  Gamepad3DIcon,
+  GearIcon,
+  GiftBox3DIcon,
+  GlobeOrbitIcon,
+  LaurelTrophyBadge,
+  Magnet3DIcon,
+  PadlockShieldIcon,
+  StopwatchIcon,
+  Trophy3DIcon,
+} from '../components/GameIcons';
 import { HeroRopePreview } from '../components/HeroRopePreview';
 import {
   getRankForLevel,
@@ -141,14 +156,18 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             <div
               style={{
                 fontWeight: 800,
-                fontSize: '0.84rem',
+                fontSize: '0.86rem',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                maxWidth: '130px',
+                maxWidth: '145px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
               }}
             >
-              {playerName} 👑
+              <span>{playerName}</span>
+              <CrownIcon size={15} />
             </div>
             <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
               Lv. {progression.level} • {rankInfo.current.name}
@@ -179,7 +198,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           </div>
         </button>
 
-        {/* Center (Desktop/Tablet Landscape): Next Rank Trophy Pill */}
+        {/* Center (Desktop/Tablet Landscape): Next Rank Laurel Badge */}
         {isLandscapeDesktop && (
           <div
             className="sky-pill"
@@ -187,57 +206,31 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              padding: '6px 14px',
+              padding: '4px 14px 4px 8px',
               flexShrink: 0,
             }}
           >
-            <span style={{ fontSize: '1.25rem' }}>{rankInfo.next ? rankInfo.next.icon : '⚜️'}</span>
+            <LaurelTrophyBadge size={34} />
             <div style={{ lineHeight: 1.15 }}>
               <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
                 {rankInfo.next ? `Next Rank (Lv. ${rankInfo.next.minLevel})` : 'Max Rank'}
               </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 800 }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 900, color: '#2b4719' }}>
                 {rankInfo.next ? rankInfo.next.name : 'Eternal Legend'}
               </div>
             </div>
           </div>
         )}
 
-        {/* Right: Gold ABOVE Diamond + Notification Bell + Settings Gear */}
+        {/* Right: Diamonds + Gold Coins + Notification Bell + Settings Gear */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-          {/* Gold Coins ABOVE, Diamonds BELOW */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <button
-              type="button"
-              className="sky-pill"
-              onClick={() => setCurrencyTip('Earn Gold by playing matches & Daily Challenges!')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '6px',
-                padding: '3px 7px',
-                fontSize: '0.74rem',
-                fontWeight: 800,
-              }}
-            >
-              <span>🪙 {progression.gold.toLocaleString()}</span>
-              <span
-                style={{
-                  width: '16px',
-                  height: '16px',
-                  borderRadius: '999px',
-                  background: '#2f8a3d',
-                  color: '#fff',
-                  fontSize: '0.72rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                +
-              </span>
-            </button>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: isLandscapeDesktop ? 'row' : 'column',
+              gap: '5px',
+            }}
+          >
             <button
               type="button"
               className="sky-pill"
@@ -247,27 +240,36 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '6px',
-                padding: '3px 7px',
-                fontSize: '0.74rem',
+                padding: '4px 8px',
+                fontSize: '0.78rem',
                 fontWeight: 800,
               }}
             >
-              <span>💎 {progression.diamonds.toLocaleString()}</span>
-              <span
-                style={{
-                  width: '16px',
-                  height: '16px',
-                  borderRadius: '999px',
-                  background: '#2f8a3d',
-                  color: '#fff',
-                  fontSize: '0.72rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                +
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <DiamondIcon size={18} />
+                {progression.diamonds.toLocaleString()}
               </span>
+              <span className="currency-plus">+</span>
+            </button>
+            <button
+              type="button"
+              className="sky-pill"
+              onClick={() => setCurrencyTip('Earn Gold by playing matches & Daily Challenges!')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+                padding: '4px 8px',
+                fontSize: '0.78rem',
+                fontWeight: 800,
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <CoinIcon size={18} />
+                {progression.gold.toLocaleString()}
+              </span>
+              <span className="currency-plus">+</span>
             </button>
           </div>
 
@@ -288,37 +290,17 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 setShowSettings(false);
               }}
               style={{
-                width: '34px',
-                height: '34px',
+                width: '36px',
+                height: '36px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 position: 'relative',
-                fontSize: '0.95rem',
               }}
             >
-              🔔
+              <BellIcon size={19} />
               {unreadCount > 0 && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: '-3px',
-                    right: '-3px',
-                    minWidth: '16px',
-                    height: '16px',
-                    borderRadius: '999px',
-                    background: '#dc2626',
-                    color: '#fff',
-                    fontSize: '0.62rem',
-                    fontWeight: 800,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '0 4px',
-                  }}
-                >
-                  {unreadCount}
-                </span>
+                <span className="notif-badge">{unreadCount}</span>
               )}
             </button>
             <button
@@ -330,15 +312,14 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 setShowNotifs(false);
               }}
               style={{
-                width: '34px',
-                height: '34px',
+                width: '36px',
+                height: '36px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '0.95rem',
               }}
             >
-              ⚙️
+              <GearIcon size={19} />
             </button>
           </div>
         </div>
@@ -370,32 +351,23 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
         }}
       >
         {/* Hero Brand + Pedestal Rope Preview */}
-        <div style={{ textAlign: 'center', padding: '2px 0' }}>
-          <div style={{ fontSize: '1.35rem', lineHeight: 1 }}>🧲</div>
+        <div className="hero-brand-col" style={{ textAlign: 'center', padding: '0' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: '2px' }}>
+            <Magnet3DIcon size={isLandscapeDesktop ? 32 : 28} />
+          </div>
           <div
             className="hero-title-white"
-            style={{ fontSize: isLandscapeDesktop ? '2.25rem' : '1.75rem', lineHeight: 0.98 }}
+            style={{ fontSize: isLandscapeDesktop ? '2.55rem' : '1.95rem', lineHeight: 0.94 }}
           >
             MAGNETIC
           </div>
           <div
             className="hero-title-gold"
-            style={{ fontSize: isLandscapeDesktop ? '2.25rem' : '1.75rem', lineHeight: 1 }}
+            style={{ fontSize: isLandscapeDesktop ? '2.55rem' : '1.95rem', lineHeight: 0.96 }}
           >
             ROPE GAME
           </div>
-          <div
-            className="sky-pill"
-            style={{
-              display: 'inline-block',
-              marginTop: '4px',
-              padding: '2px 14px',
-              fontSize: '0.68rem',
-              fontWeight: 800,
-              letterSpacing: '0.1em',
-              color: '#3f5f24',
-            }}
-          >
+          <div className="hero-subtitle-ribbon">
             ✦ CONNECT • PULL • SOLVE ✦
           </div>
           <HeroRopePreview ropeSize={ropeSize} />
@@ -414,8 +386,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               gap: '10px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
-              <span style={{ fontSize: '2rem', flexShrink: 0 }}>🌍</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <GlobeOrbitIcon size={48} className="mode-icon-shadow" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Online Multiplayer</div>
                 <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
@@ -461,10 +433,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             }}
           >
             <div
-              style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0, cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, cursor: 'pointer' }}
               onClick={onOpenOfflineSetup}
             >
-              <span style={{ fontSize: '2rem', flexShrink: 0 }}>🎮</span>
+              <Gamepad3DIcon size={48} className="mode-icon-shadow" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Local Play</div>
                 <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
@@ -500,8 +472,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 gap: '10px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
-                <span style={{ fontSize: '2rem', flexShrink: 0 }}>🛡️</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <PadlockShieldIcon size={48} className="mode-icon-shadow" />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Private Room</div>
                   <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
@@ -569,9 +541,9 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           gap: '10px',
         }}
       >
-        {/* Game Setup Card (kept in place as requested) */}
+        {/* Game Setup Card */}
         <div
-          className="parchment-card"
+          className="parchment-card game-setup-card"
           style={{
             padding: '10px 14px',
             display: 'flex',
@@ -582,9 +554,9 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1.25rem' }}>⚙️</span>
+            <GearIcon size={24} />
             <div>
-              <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>Game Setup</div>
+              <div style={{ fontWeight: 800, fontSize: '0.86rem' }}>Game Setup</div>
               <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>
                 Choose your settings
               </div>
@@ -598,38 +570,29 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 <button
                   key={sz}
                   type="button"
+                  className={`setup-size-btn ${active ? 'active' : ''}`}
                   onClick={() => onChangeRopeSize(sz)}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: '10px',
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    background: active ? '#dff7d2' : '#f7f1e1',
-                    border: active ? '1.5px solid #2f8a3d' : '1px solid #d5c6a3',
-                    color: active ? '#1e5b19' : 'var(--ink-dark)',
-                  }}
                 >
-                  🧲 {sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}
+                  <Magnet3DIcon size={15} />
+                  <span>{sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}</span>
                 </button>
               );
             })}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-              ⏱️
-            </span>
+            <StopwatchIcon size={18} />
             <select
               aria-label="Time Limit"
               value={turnTimerSec}
               onChange={(e) => onChangeTurnTimer(Number(e.target.value))}
               style={{
-                padding: '5px 8px',
+                padding: '6px 10px',
                 borderRadius: '10px',
-                border: '1px solid #d5c6a3',
+                border: '1.5px solid #d5c6a3',
                 background: '#fffdf7',
                 fontWeight: 700,
-                fontSize: '0.74rem',
+                fontSize: '0.76rem',
                 color: 'var(--ink-dark)',
               }}
             >
@@ -643,9 +606,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
 
         {/* Daily Challenge Card */}
         <div
+          className="daily-challenge-card"
           style={{
             background: 'linear-gradient(135deg, #2d6f1f 0%, #1c4d13 100%)',
-            border: '1.5px solid #75b843',
+            border: '1.5px solid #82c84d',
             borderRadius: '18px',
             padding: '10px 14px',
             color: '#ffffff',
@@ -653,13 +617,13 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '10px',
-            boxShadow: '0 6px 18px rgba(24, 64, 15, 0.25)',
+            boxShadow: '0 8px 20px rgba(24, 64, 15, 0.28)',
           }}
         >
-          <span style={{ fontSize: '1.8rem', flexShrink: 0 }}>🏆</span>
+          <Trophy3DIcon size={40} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>Daily Challenge</div>
-            <div style={{ fontSize: '0.72rem', opacity: 0.9 }}>{progression.dailyChallengeTitle}</div>
+            <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>Daily Challenge</div>
+            <div style={{ fontSize: '0.72rem', opacity: 0.92 }}>{progression.dailyChallengeTitle}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
               <div
                 style={{
@@ -678,7 +642,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   }}
                 />
               </div>
-              <span style={{ fontSize: '0.72rem', fontWeight: 800 }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 800 }}>
                 {progression.dailyChallengeProgress}/{progression.dailyChallengeTarget}
               </span>
             </div>
@@ -687,15 +651,16 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             <button
               type="button"
               className="btn-gold"
-              style={{ padding: '6px 10px', fontSize: '0.72rem' }}
+              style={{ padding: '6px 10px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
               onClick={onClaimDailyChallenge}
             >
-              🎁 Claim!
+              <GiftBox3DIcon size={20} />
+              <span>Claim!</span>
             </button>
           ) : (
-            <span style={{ fontSize: '1.5rem', opacity: progression.dailyChallengeClaimed ? 0.45 : 1 }}>
-              🎁
-            </span>
+            <div style={{ opacity: progression.dailyChallengeClaimed ? 0.45 : 1, flexShrink: 0 }}>
+              <GiftBox3DIcon size={38} />
+            </div>
           )}
         </div>
       </div>
