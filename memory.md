@@ -1,0 +1,194 @@
+# Project Memory — Magnetic Rope Game
+
+> **Rule:** Read this file before planning, answering, or implementing any phase of the project. Update it whenever key architectural decisions, phase statuses, or user constraints change.
+
+---
+
+## 1. User Constraints & Hosting Stack
+- **Budget Constraint:** User has a **Vercel paid plan** and **Google Play Store developer account** already paid for, and wants **$0 in additional subscriptions**.
+- **Deployment Target (Web + Backend):** **Vercel** (Functions with **Fluid Compute** supporting WebSockets + REST API).
+- **Database & Cache (Free Tiers via Vercel Marketplace):**
+  - **PostgreSQL:** Neon or Supabase (free tier).
+  - **Redis:** Upstash Redis (free tier) — used for matchmaking queues, room state storage, distributed turn locks, and Redis Pub/Sub across Vercel Function instances.
+- **Mobile Target:** **Android (Google Play Store)** via **Capacitor** wrapping the React + PixiJS web app.
+- **Local Dev:** Docker Compose for local PostgreSQL + Redis (`redis:7-alpine`).
+
+---
+
+## 2. Core Architectural Decisions
+- **Physics Determinism:** `@mrg/physics` uses **Q32.16 fixed-point arithmetic (`Int32`/`BigInt`)**, 4096-entry trig LUT, canonical entity ID sorting, and seeded Mulberry32 PRNG. Runs identically in browser (Offline Pass-and-Play + drag tension preview) and Node.js backend (Online authoritative simulation).
+- **Vercel-Native Multiplayer Adjustment:** Because Vercel Fluid Compute may route players in the same match to different Function instances, authoritative `WorldState` is stored in **Redis** (`room:state:{roomId}`) with short distributed locks on `PLACE_MAGNET`, and `TURN_SIMULATION` events are fanned out via **Redis Pub/Sub**.
+- **Design Reference:** See [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md), [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md), and [UI_UX_ANIMATION_SPEC.md](./UI_UX_ANIMATION_SPEC.md).
+- **UI/UX & Visual Direction:** Sunlit oak/walnut 2.5D tabletop (`~68°–72°` foreshortened perspective), burnt-orange braided knotted rope with cord tails, glossy multi-shape black hematite stones (Triangle, Star, Heart, Pebble + stacked reserve towers), tactile warm-charcoal/brass/parchment UI (no neon SaaS dark mode), and persistent 5-tab Bottom Nav (`Play`, `Rooms`, `Solo`, `Collection`, `Profile`) that hides during active matches.
+
+---
+
+## 3. Chat & Progress Log
+- **2026-12-11 (Session 1):**
+  - Created comprehensive [SYSTEM_DESIGN.md](./SYSTEM_DESIGN.md) covering fixed-point physics, architecture, state machines, WS/REST contracts, SQL/Redis schemas, anti-cheat, monorepo blueprint, and expansion roadmap.
+  - Confirmed hosting strategy: Vercel Paid Plan (Fluid Compute WS + API) + Upstash Redis (Free) + Neon/Supabase Postgres (Free) + Capacitor Android build.
+  - Created `memory.md` and [DEVELOPMENT_PLAN.md](./DEVELOPMENT_PLAN.md) with 6 implementation phases.
+  - **2026-12-11 (Session 1 — Phase 1 Complete):**
+    - Scaffolded `npm` workspaces monorepo (`package.json`, `tsconfig.base.json`, `packages/physics`).
+    - Implemented `@mrg/physics`: Q16.16 fixed-point math (`fixedPoint.ts` with 53-bit fast-path + exact BigInt Newton-Raphson `fpSqrt`), 4096-entry deterministic `trigLut.ts`, `prng.ts`, `rope.ts`, `dipoleForces.ts`, `verletRope.ts`, `unionFindSnap.ts`, `validation.ts`, and `simulation.ts`.
+    - Verified 8/8 Vitest tests passing (including bit-identical determinism across independent runs) and clean `tsc` build.
+  - **2026-12-11 (Session 1 — Phase 2 Complete):**
+    - Created `@mrg/shared` (`packages/shared/src/index.ts`) with `RoomConfig`, `PlayerSlot`, `WsEnvelope`, and WebSocket/match payloads.
+    - Scaffolded `apps/web` (Vite + React 19 + TypeScript) with `LocalMatchEngine`, `KeyframeInterpolator` (60fps), `ArenaCanvas` (high-DPI Canvas 2D renderer with spline rope, metallic magnets, drag-and-aim tension ring, snap flash), `SetupScreen`, and `App` HUD/rematch flow.
+    - Verified full workspace build (`@mrg/physics`, `@mrg/shared`, `@mrg/web` Vite bundle) and 8/8 Vitest tests passing.
+  - **2026-12-11 (Session 1 — Phase 3 Complete):**
+    - Implemented lookahead AI bot evaluator (`packages/physics/src/ai/botEvaluator.ts`) with `EASY`, `MEDIUM`, and `HARD` difficulties using fast headless rollouts (`recordKeyframes: false`, `maxTicks: 150`).
+    - Added procedural Web Audio SFX (`drop`, `snap`, `victory`) + vibration haptics (`apps/web/src/audio/soundEngine.ts`), magnetic tension pull lines in `ArenaCanvas.tsx`, Human/Bot slot toggles in `SetupScreen.tsx`, and `0.35x` Slow-Mo Snap Replay + Mute toggle in `App.tsx`.
+    - Verified 9/9 Vitest tests passing and clean workspace build (`@mrg/physics`, `@mrg/shared`, `@mrg/web`).
+  - **2026-12-11 (Session 1 — Phase 4 Complete):**
+    - Created `docker-compose.yml` (`postgres:16-alpine`, `redis:7-alpine`) and `.env.example`.
+    - Created `@mrg/database` (`packages/database/migrations/001_init.sql`, `keys.ts`, `db.ts`, `store.ts` with `RedisStore` + `InMemoryStore`).
+    - Created `@mrg/server` (Fastify REST API): HS256 JWT (`src/auth/jwt.ts`), Guest Auth & `/v1/me`, 6-char Custom Rooms (`POST /v1/rooms`, `GET /v1/rooms/:code`), MMR-window Matchmaking (`POST/DELETE /v1/matchmaking/enqueue`, `GET /v1/matchmaking/status`), and Daily Puzzle (`GET /v1/puzzles/daily`).
+    - Verified all 5 workspace packages build cleanly and `@mrg/physics` (9/9) + `@mrg/server` (1/1) tests pass.
+  - **2026-12-11 (Session 1 — Phase 5 Complete):**
+    - Implemented WebSocket room server (`apps/server/src/ws/roomWs.ts`) with `ROOM_AUTH`, `LOBBY_READY`, `LOBBY_UPDATE_CONFIG`, `LOBBY_START_MATCH`, throttled `DRAG_PREVIEW`, distributed-locked authoritative `PLACE_MAGNET`, `SEND_EMOTE`, `REQUEST_REMATCH`, and 45s disconnect grace period + `ROOM_SNAPSHOT` reconnects over Redis Pub/Sub.
+    - Added WebSocket integration test (`apps/server/test/ws.test.ts`) verifying full 2-player custom room flow, drag preview, out-of-turn rejection, authoritative simulation, and disconnect/reconnect recovery.
+    - Built `RemoteMatchClient.ts` and `OnlineLobbyScreen.tsx` in `apps/web` and wired Quick Match + 6-char Private Rooms into `App.tsx`.
+    - Verified full 5-package build (`npm.cmd run build`) and all tests (`9/9` physics + `2/2` server test suites) passing.
+  - **2026-12-11 (Session 1 — Phase 6 Complete):**
+    - Configured Vercel deployment (`vercel.json`, `apps/server/api/index.ts`) for unified frontend + Fluid Compute REST/WebSocket routing.
+    - Configured Capacitor Android (`apps/web/capacitor.config.ts`, `@capacitor/core`, `@capacitor/cli`, `@capacitor/haptics`) with native haptics fallback in `soundEngine.ts`.
+    - Added [DEPLOY.md](./DEPLOY.md) with $0-extra-cost Vercel Marketplace + Google Play `.aab` release steps.
+    - Final verification: `npm.cmd run build` (all 5 packages) and `npm.cmd test` (`9/9` physics tests + `2/2` server test suites) passed cleanly.
+  - **2026-12-11 (Session 1 — UI/UX & 2.5D Slice 1 Complete):**
+    - Created [UI_UX_ANIMATION_SPEC.md](./UI_UX_ANIMATION_SPEC.md) with 7-section 2.5D tabletop, navigation, animation/juice, and audio/haptics spec.
+    - Implemented Slice 1: `WoodTableRenderer.ts` (sunlit oak/walnut wood grain), `BraidedRopeRenderer.ts` (burnt-orange braided cord + 6 o'clock knot & cord tails), `HematitePieceRenderer.ts` (Triangle, Star, Heart, Pebble + stacked reserve towers outside the rope), and upgraded `ArenaCanvas.tsx` with `68°` foreshortened 2.5D projection, pickup Z-lift shadows, `+44px` touch thumb-offset, proximity micro-tremors, and snap camera micro-shake.
+    - Verified clean `@mrg/shared` + `@mrg/web` Vite build.
+    - **2026-12-11 (Session 1 — Snap Fly-Back & Bug Fixes Complete):**
+      - Fixed all 6 audited bugs: 3-iteration rigid cluster separation in `unionFindSnap.ts`, deferred turn/counter resolution in `LocalMatchEngine.ts`, uninterrupted `propsRef` 60fps RAF loop in `ArenaCanvas.tsx`, distinct player profile plaques beside physical reserve towers in `HematitePieceRenderer.ts`, and `JuiceAnimator.ts` for weighted drops (`z=26->0`), `440ms` snap-count hold (`+N SNAPPED!`), and staggered 2.5D fly-back arcs returning collected stones to the active player's stack.
+      - Verified full 5-package build and all tests (`9/9` physics + `2/2` server suites) passing.
+      - **2026-12-11 (Session 1 — Vercel Project & SEO Setup):**
+        - Added `robots.txt`, `sitemap.xml`, `404.html`, meta description, canonical link, `FAQPage` & `BreadcrumbList` JSON-LD, and single `<h1>` per page.
+        - Created Vercel project `magnetic-rope-game` (`prj_leBHOEuvYkLqq3wWCzn4B2pGkOtK`) in team `SHIVAM` (`team_HPEQxLzOazteDxA6cBdUhIcV`), set encrypted `JWT_SECRET`, and built lean `dist-vercel/` bundle (`26.2 KB` Fluid Compute API/WS + `public/` static assets).
+      - **2026-12-11 (Session 1 — Production Live with Upstash Redis & Neon Postgres):**
+        - Connected Upstash Redis (Free) and Neon Postgres (Free) to `magnetic-rope-game`; disabled `ssoProtection` (`deploymentProtection: []`).
+        - Initialized all 6 Neon PostgreSQL tables (`users`, `player_ratings`, `matches`, `match_players`, `match_replays`, `user_cosmetics`) and indexes.
+        - Redeployed to **`https://magnetic-rope-game.vercel.app`** (`dpl_8JBUsxErNMJxsmsh6G3q9UMR893C`); verified `/`, `/health`, `/v1/puzzles/daily`, `/robots.txt`, and `/sitemap.xml` all returning `200 OK` publicly.
+      - **2026-12-11 (Session 1 — Mockup Theme & Responsive UI Live):**
+        - Implemented full sunlit oak + cream parchment (`#F7F0E4`) + metallic gold `Cinzel` UI matching all 3 mockups: `HomeHubScreen` (Mockup 1), `ActiveMatchHUD` + `YOUR RESERVE: N LEFT` plaques (Mockup 2), `PrivateLobbyScreen` (Mockup 3), 5-tab `BottomNavBar` (mobile bottom bar / desktop `84px` left rail, hidden during matches), `OfflineSetupModal`, and `Solo` / `Collection` / `Profile` tabs.
+        - **2026-12-11 (Session 1 — All 6 Turn-Speed & Polish Bugs Fixed & Redeployed):**
+          - Fixed `simulation.ts` settle check (`fSq >= staticFrictionThresholdFp^2`, `REQUIRED_QUIET_TICKS = 10`) so clean drops settle in ~0.17s instead of 10s.
+          - Tightened `JuiceAnimator.ts` (`240ms` hold, `55ms` stagger, `260ms` fly-back) + `0.75x` slow-mo, added Online snap fly-back + live `1s` countdown timer in `App.tsx`, replaced `🪨`/`🪢` with inline SVGs, and scaled `HeroRopePreview` per `SMALL | MEDIUM | LARGE`.
+        - **2026-12-11 (Session 1 — Magnetic Field Radius & Dipole Tuning Live):**
+          - Tightened `maxInfluenceRadiusFp` (`280` -> `105`), `magneticConstantFp` (`420000` -> `240000`), and `SOFTENING_FP` (`64` -> `120`) in `presets.ts` / `dipoleForces.ts` (plus `105–110px` tension ring in `ArenaCanvas.tsx`) so only nearby magnets attract/snap and distant stones stay untouched.
+        - **2026-12-11 (Session 1 — Google Auth Live):**
+          - Saved `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` in Vercel encrypted env vars (`prj_leBHOEuvYkLqq3wWCzn4B2pGkOtK`).
+          - Implemented `POST /v1/auth/google` in `apps/server/src/routes/auth.ts` (verifies Google ID token, upserts user in Neon Postgres `users` + caches in Upstash Redis) and added `GoogleSignInButton.tsx` + `localStorage` session persistence in `apps/web`.
+          - Verified 5-package build, `10/10` physics tests, `2/2` server suites, and redeployed live to `https://magnetic-rope-game.vercel.app` (`dpl_BcczynxiKzHR1GD7JRKN7jyiPbmK`).
+          - **2026-12-11 (Session 1 — Google-Only Online Auth, Name Setup & 2-Avatar Matchmaking Live):**
+            - Enforced `provider === 'GOOGLE'` on `/v1/matchmaking/*` and `/v1/rooms/*`; added `PATCH /v1/me` to save player Display Name to Neon Postgres + Redis.
+            - Added `AuthGateModal.tsx` (only "Continue with Google" + "Skip (Offline Pass & Play Only)", plus Display Name setup after Google Sign-In) and `MatchmakingOverlay.tsx` (2 side-by-side profile icons while waiting for an opponent).
+          - **2026-12-11 (Session 1 — Pioneer-Style Opening Intro & Manifest Live):**
+            - Saved custom Magnetic Rope logo to `apps/web/public/logo.png`, added `manifest.webmanifest` + favicon/apple-touch-icon links in `index.html`.
+            - Created `OpeningIntro.tsx` matching `cornrevolution.resn.global`: pitch-black `#000` backdrop, centered `[Logo] + MAGNETIC ROPE` outlined wordmark filling left-to-right `0% -> 100%`, bottom-center `{progress}%` + `Loading your experience.`, and smooth fade-out into the app.
+            - Verified `@mrg/web` build, `10/10` physics tests, `2/2` server suites, and redeployed live to `https://magnetic-rope-game.vercel.app` (`dpl_7L6xbhTb4ZfSB7paQ8GJZGhhTAPX`).
+      - **Current Status:** Live on `https://magnetic-rope-game.vercel.app` (and locally on `http://localhost:5173/`).
+
+---
+
+## 4. Phase Tracker
+| Phase | Name | Status |
+| :--- | :--- | :--- |
+| **Phase 1** | Monorepo Setup & Deterministic Physics Core (`@mrg/physics`) | `DONE` |
+| **Phase 2** | Shared Types (`@mrg/shared`) & Client Renderer + Offline Pass-and-Play | `DONE` |
+| **Phase 3** | Offline AI Bots, Tension Preview & Local UX Polish | `DONE` |
+| **Phase 4** | Database (`@mrg/database`), Auth & Matchmaking REST API (Vercel) | `DONE` |
+| **Phase 5** | Real-Time WebSocket Room Server (Fluid Compute + Redis Pub/Sub) | `DONE` |
+| **Phase 6** | Capacitor Android Build, E2E Verification & Production Deploy | `DONE` |
+
+
+---
+
+## Pioneer-Exact Opening Preloader Plan (`cornrevolution.resn.global`)
+- **Reference Inspected:** `C:\Users\story\Desktop\clone\corn website\cornrevolution\loader.76ceb4644b28bd9c30b5.js`
+- **Target Component:** `apps/web/src/components/OpeningIntro.tsx` (plus `apps/web/public/logo.png` & `apps/web/public/manifest.webmanifest`, already in place).
+- **Visual Lockup:** Fullscreen `#000000` backdrop with centered `.logo-container` (`top: 50%; left: 50%; transform: translate(-50%, -50%)`) containing the user's Magnetic Rope knot-and-magnet icon (`/logo.png`) on the left and vectorized SVG `<path>` outlines for **`MAGNETIC ROPE`** on the right.
+- **3-Layer SVG Stack (`.logo-inner`):**
+  1. `svg.out`: `stroke: rgba(255, 255, 255, 0.2); fill: none; stroke-width: 1.4px;`
+  2. `svg.animated`: `stroke: white; opacity: 0.68; fill: none; stroke-width: 1.4px;` — each `<path>` uses `L = path.getTotalLength()`, `gap = 0.5 * L * (1 - pr)`, `strokeDasharray = "${0.5 * L} ${gap}"`, and `strokeDashoffset = offset` (`offset += 0.5` per frame, `pr += 0.08 * (prTg - pr)`).
+  3. `svg.fill`: `fill: white; opacity: 0;` — cross-fades to `opacity: 1` over `1.2s` (`Power3.easeOut`) when `pr >= 0.96`, while `svg.animated` fades to `opacity: 0` over `1.2s`.
+- **Progress Footer (`.progress-container`):** Positioned at `bottom: 10vh; left: 50%; transform: translateX(-50%)`, displaying `~~(100 * pr)%` (`p.progress`) and `Loading your experience.` (`p.label`).
+- **Exit Transition (`onHideDelayed`):** `.progress-container p` staggers out (`opacity: 0`, `0.7s Quart.easeOut`, `0.06s` stagger in reverse order), while `.logo-inner` scales `1 -> 1.2` (`1.2s Power3.easeIn`) and fades `opacity: 1 -> 0` (`0.6s`, `0.6s` delay) before unmounting into the live oak tabletop.
+- **Status:** `DONE` (Implemented in `OpeningIntro.tsx`, `@mrg/web` build passed, deploying to Vercel).
+
+- **Reload FOUC Fix:** Added `#000000` inline root/body background, `<link rel="preload" as="image" href="/logo.png" />`, and visually hidden SEO `<main>` in `apps/web/index.html`, plus `useLayoutEffect` synchronous `strokeDasharray` initialization and `strokeDasharray: '0 9999'` default in `OpeningIntro.tsx`.
+
+---
+
+## Dual-Logo & 100% Workable PWA Plan
+- **Black App Logo (`media_1796987207949_658d8846.png`):** Save to `apps/web/public/logo.png` and generate `icon-192.png` (`192x192`), `icon-512.png` (`512x512`), and `apple-touch-icon.png` (`180x180`) for favicon, iOS home screen, and Android/Chrome PWA installability.
+- **White/Silver Loading Logo (`media_1796987325578_7d77175b.jpg`):** Save to `apps/web/public/loader-logo.jpg`, preload in `index.html`, and render borderless on `#000000` inside `OpeningIntro.tsx` synced with the 3-layer SVG `MAGNETIC ROPE` reveal.
+- **PWA Manifest & Service Worker:**
+  - Upgrade `apps/web/public/manifest.webmanifest` with `id`, `scope`, `orientation: "portrait"`, and `192x192` + `512x512` (`any` & `maskable`) icons.
+  - Create `apps/web/public/sw.js` (Network-First for navigations with offline `/index.html` fallback for Offline Pass & Play / Solo AI, Cache-First for `/assets/*` & static icons, Network-Only bypass for `/v1/*`, `/ws`, `/health`, and Google OAuth).
+  - Register `/sw.js` in `apps/web/src/main.tsx` and add `Cache-Control: no-cache` for `/sw.js` in `vercel.json`.
+- **Status:** `DONE` (Dual-logo assets, PWA `manifest.webmanifest`, offline `sw.js`, iOS/Android meta tags, and `vercel.json` headers implemented).
+
+---
+
+## Custom Room & Serverless Realtime Fix Plan
+- **Root Cause Identified:**
+  1. Vercel Serverless Functions do not support persistent WebSocket upgrades (`/ws`). `RemoteMatchClient.connectWebSocket()` immediately disconnects (`ws.onclose`) on `https://magnetic-rope-game.vercel.app`, so `ROOM_SNAPSHOT` never arrives, `remoteSnap` stays `null`, and `PrivateLobbyScreen` / `LOBBY_READY` / `LOBBY_UPDATE_CONFIG` / `LOBBY_START_MATCH` / `PLACE_MAGNET` never execute.
+  2. `POST /v1/rooms` in `apps/server/src/routes/rooms.ts` created `players: []` (empty) instead of adding the host, and `GET /v1/rooms/:code` did not add the joining player to `snapshot.players`.
+- **Fix Architecture (Dual Transport: HTTP+Redis on Vercel, WS locally):**
+  1. **Backend (`apps/server/src/routes/rooms.ts`):**
+     - `POST /v1/rooms`: Add the authenticated host to `initialSnapshot.players` (`isHost: true, ready: true, connected: true`), persist in Upstash Redis, and return `{ roomId, roomCode, wsUrl, roomToken, snapshot }`.
+     - `GET /v1/rooms/:code`: Add the joining player (if not already present and room has capacity) to `snapshot.players` in Redis and return `{ roomId, roomCode, wsUrl, roomToken, role, snapshot }`.
+     - Add REST endpoints backed by Upstash Redis (`RedisKeys.roomState(roomId)`):
+       - `GET /v1/rooms/id/:roomId/state`: Returns `{ snapshot, lastSimulation, dragPreview, lastEmote }` for live polling.
+       - `POST /v1/rooms/id/:roomId/ready`: Toggles player `ready` state.
+       - `POST /v1/rooms/id/:roomId/config`: Host updates `ropeSize`, `surface`, `magnetsPerPlayer`, `turnTimerSec`, `playerCap` and rebuilds lobby `worldState`.
+       - `POST /v1/rooms/id/:roomId/start`: Host starts match (`phase: 'IN_MATCH'`, `currentTurn: 1`, `activePlayerId`, `turnDeadlineMs`).
+       - `POST /v1/rooms/id/:roomId/place`: Server-authoritative `validatePlacement` + `simulateTurn` (`@mrg/physics`), resolves snaps/clusters/winner, stores `lastSimulation` in Redis, and returns `{ snapshot, simulation }`.
+       - `POST /v1/rooms/id/:roomId/drag`, `/emote`, `/rematch`, `/leave`: Live opponent drag-ghost, quick emotes, rematch, and clean leave.
+  2. **Frontend (`apps/web/src/engine/RemoteMatchClient.ts` & `apps/web/src/App.tsx`):**
+     - Update `connectRoom(roomInfo, callbacks)` to immediately emit `roomInfo.snapshot` so `PrivateLobbyScreen` opens instantaneously, and use HTTP polling (`GET /v1/rooms/id/:roomId/state` every `500ms`) + REST mutations when running on HTTPS/Vercel (keeping WS when `ws://localhost` is active, with automatic HTTP fallback if WS closes).
+     - Track `lastAnimatedTurn` so opponent placements trigger `onSimulation(sim)` and play full physics keyframes smoothly.
+- **Status:** `DONE` (REST+Redis room engine in `rooms.ts`, dual HTTP+WS transport in `RemoteMatchClient.ts`, instant snapshot wiring in `App.tsx`).
+
+---
+
+## Magnet Physics Calibration & Realism Plan (Kluster Reference)
+- **Real-World Reference:** Based on Kluster / Magnetic Rope Game rules & physics (natural tumbled stones on felt/wood with steep dipole falloff, static friction hold, decisive short-range snap, and subtle proximity twitch before release).
+- **Identified Bugs in `@mrg/physics` (`presets.ts`, `dipoleForces.ts`, `unionFindSnap.ts`, `simulation.ts`):**
+  1. **Too-Long Range (`1/d^2` + `maxInfluenceRadiusFp = 105` + `k = 240000`):** Stones attract and slide from ~50–80px away, and a snapped pair exerts double force (`2x F`), pulling distant stones across the arena into runaway chain reactions.
+  2. **Overly Long Settle Time (`MAX_SIM_TICKS = 600`) & Un-damped Clumps:** Snapped clusters keep full unattenuated pull and slide around without extra cluster friction/damping.
+  3. **Aiming Feedback Calibration:** `evaluateMagneticTensionAt` needs to match the exact friction threshold so stones visibly warn/tremor only when genuinely close to snapping.
+- **Planned Fixes:**
+  1. **Steep Dipole Falloff (`1/d^3` effective curve) in `dipoleForces.ts`:** Keep forces localized (`maxInfluenceRadiusFp: 72`), so stones beyond ~46–50px stay firmly anchored by static friction, while stones inside ~42px accelerate and snap decisively.
+  2. **Cluster Damping & Anti-Vacuum Rule in `dipoleForces.ts` / `unionFindSnap.ts`:** Increase effective surface drag/friction on already-snapped clusters (`clusterId !== -1`) so a snapped pair doesn't turn into a vacuum cleaner across the table; only nearby stones within the immediate shockwave/field join the chain reaction.
+  3. **Crisp Settle (`MAX_SIM_TICKS = 240` / `4s` cap, stronger `stopVelocityThresholdFp`):** Snaps and slides settle cleanly in `0.4–1.0s` without jitter.
+  4. **Updated Unit Tests (`packages/physics`):** Verify safe placements at `>= 52px` stay still, close placements (`<= 38px`) snap cleanly, and far stones (`>= 80px`) are never pulled into a 2-stone snap.
+- **Status:** `DONE` (Implemented steep $1/d^3$ dipole falloff, `72px` max influence, cluster damping, `MAX_SIM_TICKS=240`, and 5 custom nav icons).
+
+---
+
+## 3-Phase Production Upgrade Plan (Mobile/Desktop Parity + 3-Zone Canonical Physics + <80ms Free Sync)
+- **Phase 1 (Mobile vs. Laptop Platform Architecture):** Capability-based input hook (`useInputModality` via `matchMedia('(pointer: coarse)')`, `(hover: hover)`, `maxTouchPoints`, aspect ratio); Mobile (`+64px` thumb offset, pull-outside-rope cancel, `DPR <= 2.0`, haptics, compact top HUD) vs. Desktop (`0px` 1:1 cursor, hover-aim + click drop, right-click/`Esc` cancel, `Space`/`Enter`/`1-4`/`M` shortcuts, native HiDPI, landscape left/right reserve margins).
+- **Phase 2 (Canonical 3-Zone Magnetic Physics in `@mrg/physics`):** Canonical `1000x1000` Q16.16 space, edge-to-edge gap `d_edge = centerDist - rA - rB`, Zone 1 (`d_edge >= R_cutoff`: 0 force with smooth cubic taper), Zone 2 (`|F_net| <= F_static`: tension micro-tremors without sliding, vector superposition), Zone 3 (`|F_net| > F_static`: kinetic friction `mu_k = 0.65 * mu_s` -> crisp snap lock + `0.55x` cluster pull & `1.8x` viscous damping).
+- **Phase 3 (Ultra-Fast $0 Real-Time Sync):** Input-only deterministic sync (`~80 bytes`: `{ turnSeq, playerId, xFp, yFp, variantId, stateHash }`), ephemeral 15–20Hz drag ghost streaming (zero Redis/Postgres writes), and free persistent push via Cloudflare Workers + Durable Objects Hibernatable WebSockets (or Supabase Realtime Broadcast / WebRTC DataChannel P2P with Vercel REST `?sinceVersion=N` 304 fallback).
+- **Status:** `DONE` (Implemented 3-zone canonical physics, mobile/desktop input & DPR cap, and `204` delta sync + zero-DB drag).
+
+---
+
+## Anti-Cloning, Honeypot & Shadow-Decoy Plan
+- **Reality Check on "Remove Inspect Section":** No website can make browser DevTools ("Inspect") 100% empty, because browsers must download HTML/CSS/JS to render pixels. Instead, following the 5-Layer Architecture, we make DevTools/Network useless for cloning and trap automated scrapers:
+  1. **Build Hygiene (`apps/web/vite.config.ts`):** Ensure `sourcemap: false`, `esbuild: { drop: ['console', 'debugger'], legalComments: 'none' }` so zero source maps, comments, or debug logs appear in DevTools.
+  2. **Strict CORS & Security Headers (`apps/server/src/app.ts`, `vercel.json`):** Replace `cors({ origin: true })` with strict origin allowlist (`https://magnetic-rope-game.vercel.app` + localhost dev), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy: frame-ancestors 'self'`.
+  3. **Hidden Honeypot + Shadow-Decoy Middleware (`apps/server/src/middleware/honeypot.ts`):**
+     - Hidden trap routes (`/v1/internal/all-assets.json`, `/assets/manifest-index.json`) never called by the real app.
+     - Any IP/User-Agent hitting a honeypot is flagged in `ResilientStore` (`honeypot:ip:<ip>`, 24h TTL) and automatically switched to **Shadow-Decoy responses** (valid-looking empty/dummy JSON stubs or `403`/`429` tarpit) on `/v1/puzzles/daily`, `/v1/rooms*`, and `/v1/matchmaking*`.
+  4. **Per-IP Rate Limiting (`apps/server`):** Sliding-window limit (`60 req/min`) returning `429 Too Many Requests` on scraper bursts.
+- **Status:** `DONE` (Implemented `honeypot.ts` traps & Shadow-Decoy mode, strict CORS/CSP, `sourcemap: false`, and Vitest verification).
+
+---
+
+## Sunlit Sky-Island UI/UX Redesign Plan
+- **Blueprint:** `UI_REDESIGN_BLUEPRINT.md`
+- **Key Rules:** Cream/beige + forest-emerald + gold sky-island design language; **Gold Coins ABOVE, Diamonds BELOW**; starts at **Level 1 (`0 / 200 XP`)** with **10-tier Rank Ladder up to Lv. 100+ (Eternal Legend)**; **90-day (3-month) deterministic Daily Challenges & 7-day Login Streak**; standardized unlockable badges; Sound & Haptic toggles in Settings; keep Game Setup in place; zero active-match chrome overlap; responsive Mobile Portrait (`<768px` bottom nav) vs. Tablet/Laptop (`>=768px` left rail + 2-column landscape layout).
+- **Status:** `DONE` (Implemented Sky-Island Cream/Beige UI, Gold-above-Diamond currency, Lv. 1-100+ 10-tier Rank Ladder, 90-day automated Daily Challenges/Tasks, standardized badges, working Notification & Settings modals, and verified build + tests).

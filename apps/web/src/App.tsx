@@ -1,0 +1,1292 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  chooseBotPlacement,
+  createCustomRopeState,
+  validatePlacement,
+  type BotDifficulty,
+  type PhysicsKeyframe,
+  type RopeSize,
+  type SurfaceTheme,
+} from '@mrg/physics';
+import {
+  DEFAULT_OFFLINE_CONFIG,
+  PLAYER_COLORS,
+  type PlayerSlot,
+  type RoomConfig,
+  type RoomSnapshotPayload,
+} from '@mrg/shared';
+import { soundEngine, triggerHaptic } from './audio/soundEngine';
+import { ActiveMatchHUD } from './components/ActiveMatchHUD';
+import { ArenaCanvas, TABLE_Y_SCALE } from './components/ArenaCanvas';
+import { AuthGateModal } from './components/AuthGateModal';
+import { MatchmakingOverlay } from './components/MatchmakingOverlay';
+import { OfflineSetupModal } from './components/OfflineSetupModal';
+import { OpeningIntro } from './components/OpeningIntro';
+import { SkyIslandBackdrop } from './components/SkyIslandBackdrop';
+import {
+  KeyframeInterpolator,
+  LocalMatchEngine,
+  type OfflineTurnOutcome,
+} from './engine/LocalMatchEngine';
+import { RemoteMatchClient, type AuthUserProfile } from './engine/RemoteMatchClient';
+import {
+  LOGIN_REWARDS_7DAY,
+  applyXpAndRewards,
+  loadProgression,
+  saveProgression,
+  type PlayerProgressionState,
+} from './engine/progression';
+import { useInputModality } from './hooks/useInputModality';
+import { BottomNavBar, type NavTab } from './navigation/BottomNavBar';
+import { getReserveAnchorForPlayer } from './renderer/HematitePieceRenderer';
+import { JuiceAnimator } from './renderer/JuiceAnimator';
+import { HomeHubScreen } from './screens/HomeHubScreen';
+import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
+import {
+  AchievementsScreen,
+  CollectionScreen,
+  ProfileScreen,
+  SoloScreen,
+} from './screens/TabScreens';
+
+export const App: React.FC = () => {
+  const modality = useInputModality();
+  const [showIntro, setShowIntro] = useState(true);
+  const [activeTab, setActiveTab] = useState<NavTab>('PLAY');
+  const [inMatchMode, setInMatchMode] = useState<'NONE' | 'OFFLINE' | 'ONLINE'>('NONE');
+  const [showOfflineSetup, setShowOfflineSetup] = useState(false);
+  const [showPauseModal, setShowPauseModal] = useState(false);
+  const [drawRopeMode, setDrawRopeMode] = useState(false);
+
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
+  const [authGateMode, setAuthGateMode] = useState<'NONE' | 'GOOGLE_SIGNIN' | 'NAME_SETUP'>('NONE');
+  const [authGateReason, setAuthGateReason] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authStatus, setAuthStatus] = useState<string | null>(null);
+  const [isMatchmaking, setIsMatchmaking] = useState(false);
+  const [playerName, setPlayerName] = useState('Alex M.');
+  const [ropeSize, setRopeSize] = useState<RopeSize>('MEDIUM');
+  const [surface, setSurface] = useState<SurfaceTheme>('WOOD');
+  const [turnTimerSec, setTurnTimerSec] = useState<number>(25);
+  const [magnetsPerPlayer] = useState(10);
+  const [progression, setProgression] = useState<PlayerProgressionState>(() => loadProgression());
+
+  const updateProgression = useCallback(
+    (updater: (prev: PlayerProgressionState) => PlayerProgressionState) => {
+      setProgression((prev) => {
+        const next = updater(prev);
+        saveProgression(next);
+        soundEngine.muted = !next.soundEnabled;
+        soundEngine.hapticsEnabled = next.hapticsEnabled;
+        return next;
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    soundEngine.muted = !progression.soundEnabled;
+    soundEngine.hapticsEnabled = progression.hapticsEnabled;
+    setMuted(!progression.soundEnabled);
+  }, [progression.soundEnabled, progression.hapticsEnabled]);
+
+  const [engine, setEngine] = useState<LocalMatchEngine | null>(null);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('MEDIUM');
+  const [muted, setMuted] = useState(false);
+  const [lastSnapKeyframes, setLastSnapKeyframes] = useState<PhysicsKeyframe[] | null>(null);
+  const [, setRenderTick] = useState(0);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [hubStatus, setHubStatus] = useState<string | null>(null);
+
+  const [remoteSnap, setRemoteSnap] = useState<RoomSnapshotPayload | null>(null);
+  const [remoteWinnerId, setRemoteWinnerId] = useState<string | null>(null);
+  const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
+  const [joinInput, setJoinInput] = useState('');
+
+  const remoteClientRef = useRef<RemoteMatchClient | null>(null);
+  const interpolatorRef = useRef(new KeyframeInterpolator());
+  const juiceRef = useRef(new JuiceAnimator());
+  const pendingOfflineOutcomeRef = useRef<OfflineTurnOutcome | null>(null);
+  const recordMatchProgressRef = useRef<(opts: { won: boolean; online: boolean; zeroSnap: boolean }) => void>(() => {});
+  const pendingOnlineSnapRef = useRef<{
+    stones: Array<{ id: number; x: number; y: number; color: string }>;
+    playerIndex: number;
+  } | null>(null);
+
+  const mmPollRef = useRef<number | null>(null);
+
+  if (!remoteClientRef.current) {
+    remoteClientRef.current = new RemoteMatchClient(
+      import.meta.env.VITE_API_URL ?? window.location.origin
+    );
+  }
+
+  useEffect(() => {
+    const restored = remoteClientRef.current?.user;
+    if (restored && restored.provider === 'GOOGLE') {
+      setAuthUser(restored);
+      setPlayerName(restored.username);
+      if (restored.profileComplete === false) {
+        setAuthGateMode('NAME_SETUP');
+      }
+    } else {
+      setAuthGateMode('GOOGLE_SIGNIN');
+    }
+    // Pre-warm Vercel serverless function & Redis/Postgres pools during intro
+    void fetch(`${import.meta.env.VITE_API_URL ?? window.location.origin}/health`).catch(() => {});
+  }, []);
+
+  const handleGoogleCredential = async (credential: string) => {
+    setAuthBusy(true);
+    setAuthStatus('Signing in with Google...');
+    try {
+      const user = await remoteClientRef.current!.loginWithGoogle(credential);
+      setAuthUser(user);
+      setPlayerName(user.username);
+      setAuthStatus(null);
+      setAuthGateReason(null);
+      setAuthGateMode(user.profileComplete ? 'NONE' : 'NAME_SETUP');
+    } catch (err: any) {
+      setAuthStatus(err?.message ?? 'Google sign-in failed');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSaveProfileName = async (name: string) => {
+    setAuthBusy(true);
+    setAuthStatus(null);
+    try {
+      const updated = await remoteClientRef.current!.updateProfileName(name);
+      setAuthUser(updated);
+      setPlayerName(updated.username);
+      setAuthGateMode('NONE');
+    } catch (err: any) {
+      setAuthStatus(err?.message ?? 'Could not save name');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = () => {
+    remoteClientRef.current?.logout();
+    setAuthUser(null);
+    setPlayerName('Alex M.');
+    setAuthStatus(null);
+    setAuthGateMode('GOOGLE_SIGNIN');
+  };
+
+  const requireGoogleForOnline = (actionLabel: string): boolean => {
+    if (remoteClientRef.current?.isGoogleAuthenticated) {
+      if (authUser?.profileComplete === false) {
+        setAuthGateMode('NAME_SETUP');
+        return false;
+      }
+      return true;
+    }
+    setAuthGateReason(`Continue with Google to access ${actionLabel}.`);
+    setAuthGateMode('GOOGLE_SIGNIN');
+    return false;
+  };
+
+  const forceUpdate = useCallback(() => setRenderTick((t) => t + 1), []);
+
+  const connectToOnlineRoom = useCallback(
+    (
+      wsUrl: string,
+      roomToken: string,
+      roomCode?: string,
+      initialInfo?: { roomId?: string; snapshot?: RoomSnapshotPayload }
+    ) => {
+      interpolatorRef.current = new KeyframeInterpolator();
+      juiceRef.current.reset();
+      setRemoteWinnerId(null);
+      setShowPauseModal(false);
+
+      remoteClientRef.current!.connectWebSocket(
+        wsUrl,
+        roomToken,
+        {
+        onSnapshot: (snap) => {
+          setRemoteSnap(snap);
+          if (snap.phase === 'LOBBY') {
+            setActiveTab('ROOMS');
+            setInMatchMode('NONE');
+          } else {
+            setInMatchMode('ONLINE');
+            const active = snap.players.find((p) => p.id === snap.activePlayerId);
+            setStatusBanner(
+              active?.id === remoteClientRef.current?.userId
+                ? 'Your turn! Drag inside the rope.'
+                : `${active?.name ?? 'Opponent'}'s turn...`
+            );
+          }
+          setHubStatus(roomCode ? `Joined room ${roomCode}` : null);
+        },
+        onSimulation: (sim) => {
+          soundEngine.playDrop();
+          const speed = sim.pickedUpCount >= 3 ? 0.75 : 1.0;
+          interpolatorRef.current.start(sim.keyframes, speed);
+          setRemoteSnap((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, players: prev.players.map((p) => ({ ...p })) };
+            for (const p of next.players) {
+              if (sim.updatedPlayerCounts[p.id] !== undefined) {
+                p.remainingMagnets = sim.updatedPlayerCounts[p.id];
+              }
+            }
+            const lastKf = sim.keyframes[sim.keyframes.length - 1];
+            const placedIdx = Math.max(0, next.players.findIndex((p) => p.id === sim.placedBy));
+            const placedColor = next.players[placedIdx]?.color ?? '#c89b54';
+
+            if (lastKf && sim.snappedClusters.length > 0) {
+              const snappedSet = new Set(sim.snappedClusters.flat());
+              pendingOnlineSnapRef.current = {
+                playerIndex: placedIdx,
+                stones: lastKf.magnets
+                  .filter((m) => snappedSet.has(m.id))
+                  .map((m) => ({
+                    id: m.id,
+                    x: m.xFp / 65536,
+                    y: m.yFp / 65536,
+                    color: placedColor,
+                  })),
+              };
+            } else {
+              pendingOnlineSnapRef.current = null;
+            }
+
+            if (lastKf) {
+              next.worldState = {
+                ...next.worldState,
+                rope: {
+                  ...next.worldState.rope,
+                  nodes: next.worldState.rope.nodes.map((n, i) => ({
+                    ...n,
+                    pos: lastKf.rope[i]
+                      ? { x: lastKf.rope[i].xFp, y: lastKf.rope[i].yFp }
+                      : n.pos,
+                  })),
+                },
+                magnets: lastKf.magnets
+                  .filter((m) => !sim.snappedClusters.some((c) => c.includes(m.id)))
+                  .map((m) => ({
+                    id: m.id,
+                    ownerId: sim.placedBy,
+                    variantId: 'STANDARD',
+                    pos: { x: m.xFp, y: m.yFp },
+                    vel: { x: 0, y: 0 },
+                    force: { x: 0, y: 0 },
+                    radiusFp: next.worldState.magnets[0]?.radiusFp ?? 917504,
+                    massFp: 65536,
+                    dipoleStrengthFp: 65536,
+                    polarity: 1,
+                    clusterId: -1,
+                  })),
+              };
+            }
+            return next;
+          });
+          if (sim.pickedUpCount > 0) {
+            setLastSnapKeyframes(sim.keyframes);
+            setStatusBanner(`SNAP! ${sim.pickedUpCount} magnets collected!`);
+          }
+          forceUpdate();
+        },
+        onTurnStart: (t) => {
+          setRemoteSnap((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  currentTurn: t.turn,
+                  activePlayerId: t.activePlayerId,
+                  turnDeadlineMs: t.turnDeadlineMs,
+                }
+              : prev
+          );
+        },
+        onOpponentDrag: () => {},
+        onMatchOver: (over) => {
+          setRemoteWinnerId(over.winnerId);
+          soundEngine.playVictory();
+          triggerHaptic('WIN');
+          const didWin = over.winnerId === remoteClientRef.current?.userId;
+          recordMatchProgressRef.current({ won: didWin, online: true, zeroSnap: false });
+        },
+        onActionRejected: (reason) => setStatusBanner(`Rejected: ${reason}`),
+        onConnectionStatus: (msg) => setStatusBanner(msg),
+      },
+      initialInfo
+      );
+    },
+    [forceUpdate]
+  );
+
+  // Support /join/CODE deep links and auto-reconnect active room after page reload
+  useEffect(() => {
+    const match = window.location.pathname.match(/^\/join\/([A-Za-z0-9]{4,8})$/i);
+    if (match) {
+      if (!remoteClientRef.current?.isGoogleAuthenticated) {
+        setAuthGateReason('Continue with Google to join this Private Room.');
+        setAuthGateMode('GOOGLE_SIGNIN');
+        return;
+      }
+      const code = match[1].toUpperCase();
+      void (async () => {
+        try {
+          const room = await remoteClientRef.current!.joinRoomByCode(code);
+          connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
+            roomId: room.roomId,
+            snapshot: room.snapshot,
+          });
+        } catch (err: any) {
+          setHubStatus(err?.message ?? 'Could not join room code');
+        }
+      })();
+      return;
+    }
+
+    const savedRoom = remoteClientRef.current?.getSavedActiveRoom();
+    if (savedRoom && remoteClientRef.current?.isGoogleAuthenticated) {
+      connectToOnlineRoom(savedRoom.wsUrl, savedRoom.roomToken, savedRoom.roomCode, {
+        roomId: savedRoom.roomId,
+      });
+    }
+  }, [connectToOnlineRoom]);
+
+  const startOfflineMatch = (
+    config: RoomConfig,
+    players: PlayerSlot[],
+    difficulty: BotDifficulty
+  ) => {
+    interpolatorRef.current = new KeyframeInterpolator();
+    juiceRef.current.reset();
+    pendingOfflineOutcomeRef.current = null;
+    setBotDifficulty(difficulty);
+    setLastSnapKeyframes(null);
+    setShowOfflineSetup(false);
+    setShowPauseModal(false);
+    setEngine(new LocalMatchEngine(config, players));
+    setInMatchMode('OFFLINE');
+    setStatusBanner('Drag inside the rope and release to place.');
+  };
+
+  const quickStartPassAndPlay = () => {
+    const config: RoomConfig = {
+      ...DEFAULT_OFFLINE_CONFIG,
+      ropeSize,
+      surface,
+      magnetsPerPlayer,
+      playerCap: 2,
+    };
+    const players: PlayerSlot[] = [
+      {
+        id: 'local-p1',
+        name: playerName || 'Player 1',
+        color: PLAYER_COLORS[0],
+        isBot: false,
+        mmr: 1000,
+        remainingMagnets: magnetsPerPlayer,
+        connected: true,
+        ready: true,
+        isHost: true,
+      },
+      {
+        id: 'local-p2',
+        name: 'Player 2',
+        color: PLAYER_COLORS[1],
+        isBot: false,
+        mmr: 1000,
+        remainingMagnets: magnetsPerPlayer,
+        connected: true,
+        ready: true,
+        isHost: false,
+      },
+    ];
+    startOfflineMatch(config, players, 'MEDIUM');
+  };
+
+  const startBotMatch = (diff: BotDifficulty) => {
+    const config: RoomConfig = {
+      ...DEFAULT_OFFLINE_CONFIG,
+      ropeSize,
+      surface,
+      magnetsPerPlayer,
+      playerCap: 2,
+    };
+    const players: PlayerSlot[] = [
+      {
+        id: 'local-p1',
+        name: playerName || 'You',
+        color: PLAYER_COLORS[0],
+        isBot: false,
+        mmr: 1000,
+        remainingMagnets: magnetsPerPlayer,
+        connected: true,
+        ready: true,
+        isHost: true,
+      },
+      {
+        id: 'local-bot',
+        name: `Bot (${diff})`,
+        color: PLAYER_COLORS[1],
+        isBot: true,
+        mmr: 1000,
+        remainingMagnets: magnetsPerPlayer,
+        connected: true,
+        ready: true,
+        isHost: false,
+      },
+    ];
+    startOfflineMatch(config, players, diff);
+  };
+
+  const handleCreatePrivateRoom = async () => {
+    if (!requireGoogleForOnline('Private Custom Rooms')) return;
+    setHubStatus('Creating private room...');
+    try {
+      const room = await remoteClientRef.current!.createCustomRoom({
+        ropeSize,
+        surface,
+        magnetsPerPlayer,
+        turnTimerSec,
+      });
+      connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
+        roomId: room.roomId,
+        snapshot: room.snapshot,
+      });
+    } catch (err: any) {
+      setHubStatus(err?.message ?? 'Could not create room');
+    }
+  };
+
+  const handleJoinByCode = async (code: string) => {
+    if (code.trim().length < 4) return;
+    if (!requireGoogleForOnline('Private Custom Rooms')) return;
+    setHubStatus(`Joining ${code}...`);
+    try {
+      const room = await remoteClientRef.current!.joinRoomByCode(code);
+      connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
+        roomId: room.roomId,
+        snapshot: room.snapshot,
+      });
+    } catch (err: any) {
+      setHubStatus(err?.message ?? 'Room not found');
+    }
+  };
+
+  const handleQuickMatch = async () => {
+    if (!requireGoogleForOnline('Online Matchmaking')) return;
+    setIsMatchmaking(true);
+    setHubStatus(null);
+    try {
+      const res = await remoteClientRef.current!.enqueueMatchmaking(ropeSize);
+      if (res.status === 'MATCHED') {
+        setIsMatchmaking(false);
+        connectToOnlineRoom(res.wsUrl, res.roomToken, undefined, {
+          roomId: res.roomId,
+          snapshot: res.snapshot,
+        });
+        return;
+      }
+      mmPollRef.current = window.setInterval(async () => {
+        try {
+          const st = await remoteClientRef.current!.pollMatchmaking();
+          if (st.status === 'MATCHED') {
+            if (mmPollRef.current) window.clearInterval(mmPollRef.current);
+            mmPollRef.current = null;
+            setIsMatchmaking(false);
+            connectToOnlineRoom(st.wsUrl, st.roomToken, undefined, {
+              roomId: st.roomId,
+              snapshot: st.snapshot,
+            });
+          }
+        } catch {
+          // Transient network blip — retry on next poll tick
+        }
+      }, 700);
+    } catch (err: any) {
+      setIsMatchmaking(false);
+      setHubStatus(err?.message ?? 'Matchmaking unavailable');
+    }
+  };
+
+  const handleCancelMatchmaking = async () => {
+    if (mmPollRef.current) {
+      window.clearInterval(mmPollRef.current);
+      mmPollRef.current = null;
+    }
+    setIsMatchmaking(false);
+    await remoteClientRef.current?.cancelMatchmaking();
+  };
+
+  const handleDailyPuzzle = async () => {
+    setHubStatus('Loading today’s puzzle...');
+    try {
+      const data = await remoteClientRef.current!.fetchDailyPuzzle();
+      const config: RoomConfig = {
+        ...DEFAULT_OFFLINE_CONFIG,
+        ropeSize: 'MEDIUM',
+        surface: 'WOOD',
+        magnetsPerPlayer: data.parMoves ?? 3,
+        playerCap: 1,
+      };
+      const players: PlayerSlot[] = [
+        {
+          id: 'puzzle-you',
+          name: playerName || 'You',
+          color: PLAYER_COLORS[0],
+          isBot: false,
+          mmr: 1000,
+          remainingMagnets: data.parMoves ?? 3,
+          connected: true,
+          ready: true,
+          isHost: true,
+        },
+      ];
+      const puzzleEngine = new LocalMatchEngine(config, players);
+      puzzleEngine.world = data.worldState;
+      setEngine(puzzleEngine);
+      setInMatchMode('OFFLINE');
+      setStatusBanner(`Daily Puzzle (${data.date}) — Place ${data.parMoves} without snapping!`);
+      setHubStatus(null);
+    } catch {
+      setHubStatus('Offline: Daily puzzle requires internet.');
+    }
+  };
+
+  const activePlayers =
+    inMatchMode === 'OFFLINE' ? (engine?.players ?? []) : (remoteSnap?.players ?? []);
+  const playerColors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of activePlayers) {
+      map[p.id] = p.color;
+    }
+    return map;
+  }, [activePlayers]);
+
+  const executeOfflinePlacement = useCallback(
+    (xFp: number, yFp: number) => {
+      if (!engine) return;
+      const placedMagnetId = engine.world.nextMagnetId;
+      const res = engine.submitPlacement(xFp, yFp);
+      if (!res.ok) {
+        const msgMap: Record<string, string> = {
+          OUT_OF_ROPE_BOUNDS: 'Must place inside the rope!',
+          TOO_CLOSE_TO_ROPE: 'Too close to the rope edge!',
+          OVERLAPS_EXISTING_MAGNET: 'Cannot overlap another magnet!',
+        };
+        setStatusBanner(msgMap[res.reason] ?? 'Invalid placement');
+        return;
+      }
+
+      const { outcome } = res;
+      pendingOfflineOutcomeRef.current = outcome;
+      soundEngine.playDrop();
+      triggerHaptic('LIGHT');
+      juiceRef.current.startDrop(placedMagnetId);
+      interpolatorRef.current.start(
+        outcome.simResult.keyframes,
+        outcome.pickedUpCount >= 3 ? 0.75 : 1.0
+      );
+      setStatusBanner(`${outcome.placedBy.name} placed a magnet...`);
+      forceUpdate();
+    },
+    [engine, forceUpdate]
+  );
+
+  const finalizeOfflineTurn = useCallback(() => {
+    if (!engine) return;
+    const resolved = engine.commitTurnResolution();
+    pendingOfflineOutcomeRef.current = null;
+    if (!resolved) return;
+
+    if (resolved.pickedUpCount > 0) {
+      setLastSnapKeyframes(resolved.simResult.keyframes);
+      setStatusBanner(
+        `SNAP! ${resolved.placedBy.name} collected ${resolved.pickedUpCount}! ${engine.activePlayer.name}'s turn.`
+      );
+    } else if (engine.phase === 'FINISHED' && engine.winner) {
+      setLastSnapKeyframes(null);
+      soundEngine.playVictory();
+      triggerHaptic('WIN');
+      setStatusBanner(`${engine.winner.name} WINS!`);
+      const humanWon = !engine.winner.isBot;
+      recordMatchProgressRef.current({ won: humanWon, online: false, zeroSnap: false });
+    } else {
+      setLastSnapKeyframes(null);
+      setStatusBanner(`Clean drop! ${engine.activePlayer.name}'s turn.`);
+    }
+    forceUpdate();
+  }, [engine, forceUpdate]);
+
+  const handleOfflinePlaybackComplete = useCallback(() => {
+    const outcome = pendingOfflineOutcomeRef.current;
+    if (!engine || !outcome) {
+      forceUpdate();
+      return;
+    }
+
+    if (outcome.snappedMagnetPositions.length > 0) {
+      const anchor = getReserveAnchorForPlayer(outcome.placedByIndex, TABLE_Y_SCALE);
+      setStatusBanner(
+        `SNAP! ${outcome.pickedUpCount} attracted to ${outcome.placedBy.name}!`
+      );
+      juiceRef.current.startSnapCollection(
+        outcome.snappedMagnetPositions,
+        anchor.x,
+        anchor.y,
+        outcome.placedByIndex,
+        TABLE_Y_SCALE
+      );
+      forceUpdate();
+    } else {
+      finalizeOfflineTurn();
+    }
+  }, [engine, finalizeOfflineTurn, forceUpdate]);
+
+  const handleCollectedStoneLanded = useCallback(
+    (playerIndex: number) => {
+      if (!engine) return;
+      engine.incrementCollectedStone(playerIndex);
+      soundEngine.playDrop();
+      triggerHaptic('LIGHT');
+      forceUpdate();
+    },
+    [engine, forceUpdate]
+  );
+
+  // Live 1s countdown timer for Online matches
+  useEffect(() => {
+    if (inMatchMode !== 'ONLINE' || !remoteSnap?.turnDeadlineMs) {
+      setOnlineTimerSec(null);
+      return;
+    }
+    const updateTimer = () => {
+      const rem = Math.max(0, Math.ceil((remoteSnap.turnDeadlineMs! - Date.now()) / 1000));
+      setOnlineTimerSec(rem);
+    };
+    updateTimer();
+    const id = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(id);
+  }, [inMatchMode, remoteSnap?.turnDeadlineMs]);
+
+  // AI bot turn execution
+  useEffect(() => {
+    if (
+      inMatchMode !== 'OFFLINE' ||
+      !engine ||
+      engine.phase !== 'PLAYING' ||
+      engine.isAnimatingTurn ||
+      interpolatorRef.current.isActive ||
+      juiceRef.current.isCollecting
+    ) {
+      return;
+    }
+    const active = engine.activePlayer;
+    if (!active.isBot) return;
+
+    const timer = window.setTimeout(() => {
+      if (engine.phase !== 'PLAYING' || engine.isAnimatingTurn || !engine.activePlayer.isBot) {
+        return;
+      }
+      const move = chooseBotPlacement(engine.world, active.id, botDifficulty);
+      if (move) executeOfflinePlacement(move.xFp, move.yFp);
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  });
+
+  const toggleMute = () => {
+    soundEngine.muted = !muted;
+    setMuted(!muted);
+  };
+
+  // =========================================================================
+  // ACTIVE MATCH VIEW (85%+ Sunlit Table, Zero Bottom Nav Bar — Mockup 2)
+  // =========================================================================
+  if (inMatchMode === 'OFFLINE' && engine) {
+    const activePlayer = engine.activePlayer;
+    const canHumanInteract =
+      engine.phase === 'PLAYING' && !engine.isAnimatingTurn && !activePlayer.isBot;
+
+    return (
+      <div className="mrg-match-shell">
+        <ActiveMatchHUD
+          players={engine.players}
+          activePlayerIndex={engine.activePlayerIndex}
+          totalMagnets={engine.config.magnetsPerPlayer}
+          turnLabel={`${activePlayer.name.toUpperCase()}'S TURN`}
+          statusBanner={
+            activePlayer.isBot && !engine.isAnimatingTurn
+              ? `${activePlayer.name} is thinking...`
+              : statusBanner
+          }
+          footerLabel={`${engine.players.length}P Pass & Play — ${engine.config.ropeSize} Arena — Classic Rules`}
+          canSlowMo={Boolean(lastSnapKeyframes && !engine.isAnimatingTurn)}
+          onSlowMo={() => {
+            if (!lastSnapKeyframes) return;
+            interpolatorRef.current.start(lastSnapKeyframes, 0.35);
+            setStatusBanner('0.35x Slow-Motion Snap Replay');
+            forceUpdate();
+          }}
+          onPause={() => setShowPauseModal(true)}
+          onChatOrMute={toggleMute}
+          muted={muted}
+        />
+
+        <ArenaCanvas
+          world={engine.world}
+          surface={engine.config.surface}
+          interpolator={interpolatorRef.current}
+          juiceAnimator={juiceRef.current}
+          activePlayerColor={activePlayer.color}
+          activePlayerIndex={engine.activePlayerIndex}
+          canInteract={canHumanInteract}
+          players={engine.players}
+          playerColors={playerColors}
+          validateCandidate={(xFp, yFp) => engine.validateCandidate(xFp, yFp)}
+          onPlaceMagnet={executeOfflinePlacement}
+          isCoarsePointer={modality.isCoarsePointer}
+          drawRopeMode={drawRopeMode && engine.world.magnets.length === 0}
+          onRopeDrawn={(pointsFp) => {
+            engine.world.rope = createCustomRopeState(pointsFp, engine.config.ropeSize);
+            setDrawRopeMode(false);
+            setStatusBanner('Custom rope shaped! Drag inside to place.');
+            forceUpdate();
+          }}
+          onPlaybackComplete={handleOfflinePlaybackComplete}
+          onCollectedStoneLanded={handleCollectedStoneLanded}
+          onCollectionComplete={finalizeOfflineTurn}
+        />
+
+        {engine.world.magnets.length === 0 && !engine.winner && (
+          <button
+            type="button"
+            className="btn-gold"
+            onClick={() => {
+              setDrawRopeMode((d) => !d);
+              setStatusBanner(
+                !drawRopeMode
+                  ? 'Draw a closed loop on the table to shape the rope!'
+                  : `${activePlayer.name}'s turn! Drag inside the rope.`
+              );
+            }}
+            style={{
+              position: 'absolute',
+              bottom: 'max(46px, env(safe-area-inset-bottom, 46px))',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 22,
+              padding: '7px 16px',
+              fontSize: '0.78rem',
+              borderRadius: '999px',
+              boxShadow: '0 6px 16px rgba(0,0,0,0.45)',
+            }}
+          >
+            {drawRopeMode ? '✕ Cancel Draw' : '✏️ Draw Rope Shape'}
+          </button>
+        )}
+
+        {showPauseModal && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 40,
+              background: 'rgba(18, 10, 5, 0.72)',
+              backdropFilter: 'blur(6px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div
+              className="parchment-card"
+              style={{ width: '100%', maxWidth: '340px', padding: '24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              <h2 style={{ fontFamily: "'Cinzel', Georgia, serif" }}>MATCH PAUSED</h2>
+              <button type="button" className="btn-gold" onClick={() => setShowPauseModal(false)}>
+                RESUME MATCH
+              </button>
+              <button
+                type="button"
+                className="btn-cream"
+                onClick={() => {
+                  setShowPauseModal(false);
+                  engine.resetRematch();
+                  setLastSnapKeyframes(null);
+                  setStatusBanner(`Reset! ${engine.activePlayer.name}'s turn.`);
+                  forceUpdate();
+                }}
+              >
+                RESTART MATCH
+              </button>
+              <button
+                type="button"
+                className="btn-cream"
+                onClick={() => {
+                  setShowPauseModal(false);
+                  setInMatchMode('NONE');
+                }}
+              >
+                EXIT TO TABLE HUB
+              </button>
+            </div>
+          </div>
+        )}
+
+        {engine.phase === 'FINISHED' && engine.winner && !engine.isAnimatingTurn && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 45,
+              background: 'rgba(18, 10, 5, 0.78)',
+              backdropFilter: 'blur(8px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div
+              className="parchment-card"
+              style={{ width: '100%', maxWidth: '360px', padding: '26px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#2f8a57', letterSpacing: '0.08em' }}>
+                VICTORY
+              </div>
+              <h2 style={{ fontFamily: "'Cinzel', Georgia, serif", fontSize: '1.6rem' }}>
+                {engine.winner.name} Wins!
+              </h2>
+              <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                First to clear all magnets from their reserve tower.
+              </p>
+              <button
+                type="button"
+                className="btn-copper"
+                onClick={() => {
+                  interpolatorRef.current = new KeyframeInterpolator();
+                  juiceRef.current.reset();
+                  pendingOfflineOutcomeRef.current = null;
+                  setLastSnapKeyframes(null);
+                  engine.resetRematch();
+                  setStatusBanner(`Rematch! ${engine.activePlayer.name}'s turn.`);
+                  forceUpdate();
+                }}
+              >
+                INSTANT REMATCH
+              </button>
+              <button type="button" className="btn-cream" onClick={() => setInMatchMode('NONE')}>
+                BACK TO HOME HUB
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (inMatchMode === 'ONLINE' && remoteSnap) {
+    const myId = remoteClientRef.current.userId;
+    const isMyTurn = remoteSnap.phase === 'PLAYING' && remoteSnap.activePlayerId === myId;
+    const activeIdx = Math.max(
+      0,
+      remoteSnap.players.findIndex((p) => p.id === remoteSnap.activePlayerId)
+    );
+    const activeOnlinePlayer = remoteSnap.players[activeIdx];
+    const winnerPlayer = remoteWinnerId
+      ? remoteSnap.players.find((p) => p.id === remoteWinnerId)
+      : null;
+
+    return (
+      <div className="mrg-match-shell">
+        <ActiveMatchHUD
+          players={remoteSnap.players}
+          activePlayerIndex={activeIdx}
+          totalMagnets={remoteSnap.config.magnetsPerPlayer}
+          turnLabel={isMyTurn ? 'YOUR TURN' : `${activeOnlinePlayer?.name ?? 'OPPONENT'}'S TURN`}
+          timerSec={onlineTimerSec}
+          statusBanner={statusBanner}
+          footerLabel={`Online — ${remoteSnap.config.ropeSize} Arena — Classic Rules`}
+          canSlowMo={false}
+          onSlowMo={() => {}}
+          onPause={() => setShowPauseModal(true)}
+          onChatOrMute={toggleMute}
+          muted={muted}
+        />
+
+        <ArenaCanvas
+          world={remoteSnap.worldState}
+          surface={remoteSnap.config.surface}
+          interpolator={interpolatorRef.current}
+          juiceAnimator={juiceRef.current}
+          activePlayerColor={activeOnlinePlayer?.color ?? '#c89b54'}
+          activePlayerIndex={activeIdx}
+          canInteract={Boolean(isMyTurn)}
+          players={remoteSnap.players}
+          playerColors={playerColors}
+          validateCandidate={(xFp, yFp) =>
+            validatePlacement(remoteSnap.worldState, { x: xFp, y: yFp })
+          }
+          onPlaceMagnet={(xFp, yFp) =>
+            remoteClientRef.current?.sendPlaceMagnet(remoteSnap.currentTurn, xFp, yFp)
+          }
+          onDragPreview={(xFp, yFp, active) =>
+            remoteClientRef.current?.sendDragPreview(remoteSnap.currentTurn, xFp, yFp, active)
+          }
+          isCoarsePointer={modality.isCoarsePointer}
+          onPlaybackComplete={() => {
+            const snapInfo = pendingOnlineSnapRef.current;
+            pendingOnlineSnapRef.current = null;
+            if (snapInfo && snapInfo.stones.length > 0) {
+              const anchor = getReserveAnchorForPlayer(snapInfo.playerIndex, TABLE_Y_SCALE);
+              juiceRef.current.startSnapCollection(
+                snapInfo.stones,
+                anchor.x,
+                anchor.y,
+                snapInfo.playerIndex,
+                TABLE_Y_SCALE
+              );
+            }
+            forceUpdate();
+          }}
+          onCollectedStoneLanded={() => {
+            soundEngine.playDrop();
+            triggerHaptic('LIGHT');
+          }}
+          onCollectionComplete={forceUpdate}
+        />
+
+        {showPauseModal && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 40,
+              background: 'rgba(18, 10, 5, 0.72)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div className="parchment-card" style={{ width: '100%', maxWidth: '320px', padding: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <h3>ONLINE MATCH</h3>
+              <button type="button" className="btn-gold" onClick={() => setShowPauseModal(false)}>
+                RESUME
+              </button>
+              <button
+                type="button"
+                className="btn-cream"
+                onClick={() => {
+                  remoteClientRef.current?.disconnect();
+                  setRemoteSnap(null);
+                  setShowPauseModal(false);
+                  setInMatchMode('NONE');
+                }}
+              >
+                LEAVE MATCH
+              </button>
+            </div>
+          </div>
+        )}
+
+        {winnerPlayer && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 45,
+              background: 'rgba(18, 10, 5, 0.78)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div className="parchment-card" style={{ padding: '24px', maxWidth: '340px', width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <h2 style={{ fontFamily: "'Cinzel', Georgia, serif" }}>{winnerPlayer.name} Wins!</h2>
+              <button type="button" className="btn-copper" onClick={() => remoteClientRef.current?.sendRematch()}>
+                REMATCH
+              </button>
+              <button
+                type="button"
+                className="btn-cream"
+                onClick={() => {
+                  remoteClientRef.current?.disconnect();
+                  setRemoteSnap(null);
+                  setInMatchMode('NONE');
+                }}
+              >
+                EXIT TO HUB
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const dailyBadgeCount =
+    (progression.loginClaimedToday ? 0 : 1) +
+    progression.dailyTasks.filter((t) => t.progress >= t.target && !t.claimed).length;
+
+  const recordMatchProgress = useCallback(
+    (opts: { won: boolean; online: boolean; zeroSnap: boolean }) => {
+      updateProgression((prev) => {
+        const xpGain = opts.won ? 120 : 40;
+        const goldGain = opts.won ? 150 : 50;
+        const diamondGain = opts.won ? 10 : 0;
+        const next = applyXpAndRewards(
+          {
+            ...prev,
+            gamesPlayed: prev.gamesPlayed + 1,
+            gamesWon: prev.gamesWon + (opts.won ? 1 : 0),
+            zeroSnapWins: prev.zeroSnapWins + (opts.won && opts.zeroSnap ? 1 : 0),
+            onlineWins: prev.onlineWins + (opts.won && opts.online ? 1 : 0),
+            dailyChallengeProgress: Math.min(
+              prev.dailyChallengeTarget,
+              prev.dailyChallengeProgress + 1
+            ),
+            dailyTasks: prev.dailyTasks.map((t) => {
+              let inc = 0;
+              if (t.metric === 'GAMES_PLAYED') inc = 1;
+              else if (t.metric === 'GAMES_WON' && opts.won) inc = 1;
+              else if (t.metric === 'ZERO_SNAP_WIN' && opts.won && opts.zeroSnap) inc = 1;
+              else if (t.metric === 'ONLINE_GAMES' && opts.online) inc = 1;
+              return { ...t, progress: Math.min(t.target, t.progress + inc) };
+            }),
+          },
+          { xp: xpGain, gold: goldGain, diamonds: diamondGain }
+        );
+        return next;
+      });
+    },
+    [updateProgression]
+  );
+  recordMatchProgressRef.current = recordMatchProgress;
+
+  // =========================================================================
+  // MENU HUB SHELL (5-Tab Bottom Bar on Mobile / Left Rail on Desktop)
+  // =========================================================================
+  return (
+    <div className="mrg-shell">
+      <SkyIslandBackdrop />
+      <BottomNavBar
+        activeTab={activeTab}
+        dailyBadgeCount={dailyBadgeCount}
+        onSelectTab={(tab) => {
+          if (tab === 'ROOMS' && !requireGoogleForOnline('Private Custom Rooms')) {
+            return;
+          }
+          setActiveTab(tab);
+        }}
+        onExit={() => setShowIntro(true)}
+      />
+
+      <main className="mrg-main">
+        {activeTab === 'PLAY' && (
+          <HomeHubScreen
+            playerName={playerName}
+            avatarUrl={authUser?.avatarUrl}
+            ropeSize={ropeSize}
+            surface={surface}
+            turnTimerSec={turnTimerSec}
+            progression={progression}
+            onChangeRopeSize={setRopeSize}
+            onChangeTurnTimer={setTurnTimerSec}
+            onOpenOfflineSetup={() => setShowOfflineSetup(true)}
+            onQuickStartPassAndPlay={quickStartPassAndPlay}
+            onStartQuickMatch={() => void handleQuickMatch()}
+            onCreatePrivateRoom={() => void handleCreatePrivateRoom()}
+            onJoinRoomCode={(code) => void handleJoinByCode(code)}
+            onClaimDailyChallenge={() =>
+              updateProgression((prev) => {
+                if (prev.dailyChallengeClaimed || prev.dailyChallengeProgress < prev.dailyChallengeTarget) {
+                  return prev;
+                }
+                return applyXpAndRewards(
+                  { ...prev, dailyChallengeClaimed: true },
+                  { xp: 300, gold: 500, diamonds: 50 }
+                );
+              })
+            }
+            onMarkNotificationsRead={() =>
+              updateProgression((prev) => ({
+                ...prev,
+                notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+              }))
+            }
+            onToggleSound={() =>
+              updateProgression((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+            }
+            onToggleHaptics={() =>
+              updateProgression((prev) => ({ ...prev, hapticsEnabled: !prev.hapticsEnabled }))
+            }
+            onOpenProfile={() => setActiveTab('PROFILE')}
+            statusMessage={hubStatus}
+          />
+        )}
+
+        {activeTab === 'ROOMS' && (
+          remoteSnap && remoteSnap.phase === 'LOBBY' ? (
+            <PrivateLobbyScreen
+              snapshot={remoteSnap}
+              myUserId={remoteClientRef.current.userId ?? ''}
+              onBack={() => {
+                remoteClientRef.current?.disconnect();
+                setRemoteSnap(null);
+              }}
+              onToggleReady={(r) => remoteClientRef.current?.sendReady(r)}
+              onUpdateConfig={(patch) => remoteClientRef.current?.sendUpdateConfig(patch)}
+              onStartMatch={() => remoteClientRef.current?.sendStartMatch()}
+              onSendEmote={(e) => remoteClientRef.current?.sendEmote(e)}
+            />
+          ) : (
+            <div className="mrg-container">
+              <h1 className="hero-title-gold" style={{ fontSize: '1.5rem', textAlign: 'center' }}>
+                PRIVATE ROOMS
+              </h1>
+              <div className="parchment-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <button type="button" className="btn-copper" onClick={() => void handleCreatePrivateRoom()}>
+                  CREATE NEW PRIVATE ROOM
+                </button>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    placeholder="ENTER 6-CHAR CODE"
+                    value={joinInput}
+                    onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
+                    maxLength={6}
+                    style={{
+                      flex: 1,
+                      background: '#fffaf2',
+                      border: '1.5px solid var(--cream-border)',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      fontWeight: 800,
+                      letterSpacing: '0.14em',
+                      color: 'var(--ink-dark)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    onClick={() => void handleJoinByCode(joinInput)}
+                  >
+                    JOIN
+                  </button>
+                </div>
+                {hubStatus && (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--ink-muted)', textAlign: 'center' }}>
+                    {hubStatus}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        )}
+
+        {activeTab === 'SOLO' && (
+          <SoloScreen
+            progression={progression}
+            onClaimLoginReward={() =>
+              updateProgression((prev) => {
+                if (prev.loginClaimedToday) return prev;
+                const dayIdx = (prev.loginStreak - 1) % 7;
+                const reward = LOGIN_REWARDS_7DAY[dayIdx];
+                return applyXpAndRewards(
+                  { ...prev, loginClaimedToday: true },
+                  { xp: 60, gold: reward.gold, diamonds: reward.diamonds }
+                );
+              })
+            }
+            onClaimTask={(taskId) =>
+              updateProgression((prev) => {
+                const target = prev.dailyTasks.find((t) => t.id === taskId);
+                if (!target || target.claimed || target.progress < target.target) return prev;
+                return applyXpAndRewards(
+                  {
+                    ...prev,
+                    dailyTasks: prev.dailyTasks.map((t) =>
+                      t.id === taskId ? { ...t, claimed: true } : t
+                    ),
+                  },
+                  {
+                    xp: target.rewardXp,
+                    gold: target.rewardGold,
+                    diamonds: target.rewardDiamonds,
+                  }
+                );
+              })
+            }
+            onPlayBot={(d) => {
+              recordMatchProgress({ won: false, online: false, zeroSnap: false });
+              startBotMatch(d);
+            }}
+            onPlayDailyPuzzle={() => void handleDailyPuzzle()}
+          />
+        )}
+
+        {activeTab === 'ACHIEVEMENTS' && (
+          <AchievementsScreen progression={progression} />
+        )}
+
+        {activeTab === 'COLLECTION' && (
+          <CollectionScreen surface={surface} onSelectSurface={setSurface} />
+        )}
+
+        {activeTab === 'PROFILE' && (
+          <ProfileScreen
+            playerName={playerName}
+            authUser={authUser}
+            progression={progression}
+            onChangeName={setPlayerName}
+            onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
+            onLogout={handleLogout}
+          />
+        )}
+      </main>
+
+      {showIntro && <OpeningIntro onComplete={() => setShowIntro(false)} />}
+
+      {showOfflineSetup && (
+        <OfflineSetupModal
+          initialRopeSize={ropeSize}
+          initialSurface={surface}
+          initialMagnets={magnetsPerPlayer}
+          onStart={startOfflineMatch}
+          onClose={() => setShowOfflineSetup(false)}
+        />
+      )}
+
+      {isMatchmaking && (
+        <MatchmakingOverlay
+          playerName={playerName}
+          avatarUrl={authUser?.avatarUrl}
+          ropeSize={ropeSize}
+          onCancel={() => void handleCancelMatchmaking()}
+        />
+      )}
+
+      {authGateMode !== 'NONE' && (
+        <AuthGateModal
+          mode={authGateMode}
+          initialName={playerName}
+          reasonMessage={authGateReason}
+          busy={authBusy}
+          error={authStatus}
+          onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
+          onSkipOffline={() => {
+            setAuthGateMode('NONE');
+            setAuthGateReason(null);
+            setAuthStatus(null);
+          }}
+          onSaveName={(name) => void handleSaveProfileName(name)}
+        />
+      )}
+    </div>
+  );
+};

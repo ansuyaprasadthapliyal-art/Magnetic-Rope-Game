@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+Disallow: /v1/
+Disallow: /ws
+
+Sitemap: https://magnetic-rope-game.vercel.app/sitemap.xml

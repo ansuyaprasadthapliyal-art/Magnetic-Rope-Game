@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <title>Magnetic Rope Game — Play Online, Pass &amp; Play, or vs. AI</title>
+    <link rel="icon" type="image/png" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/loader-logo.jpg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Magnetic Rope" />
+    <!-- Decoy honeypot bait metadata for automated scrapers (never fetched by real browsers) -->
+    <meta name="x-asset-manifest" content="/assets/manifest-index.json" />
+    <meta name="x-internal-bundle" content="/v1/internal/all-assets.json" />
+    <style>
+      html, body, #root {
+        background: #000000;
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+      }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <meta
+      name="description"
+      content="Play Magnetic Rope Game online or offline with friends. Place glossy hematite magnets inside the braided rope without triggering a snap. Supports 2-6 player Pass & Play, AI bots, Quick Match, and 6-character Private Rooms."
+    />
+    <link rel="canonical" href="https://magnetic-rope-game.vercel.app/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Magnetic Rope Game — Tactile Physics Strategy" />
+    <meta
+      property="og:description"
+      content="Place magnets inside the braided rope without triggering a magnetic snap. Play offline with friends, solo vs AI, or online."
+    />
+    <meta property="og:url" content="https://magnetic-rope-game.vercel.app/" />
+
+    <!-- FAQPage & BreadcrumbList Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Home",
+                "item": "https://magnetic-rope-game.vercel.app/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Magnetic Rope Game",
+                "item": "https://magnetic-rope-game.vercel.app/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do you play Magnetic Rope Game?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Players take turns placing one magnet inside the closed braided rope boundary. If magnets attract and snap together during your turn, you collect all clustered magnets. The first player to empty their magnet pool wins."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I play Magnetic Rope Game offline with friends or solo?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Offline Pass & Play supports 2 to 6 players on one device with zero internet required, and you can also challenge Easy, Medium, or Hard AI bots."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do online private rooms work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Create a Private Room to get a 6-character room code and shareable link so friends can join from home with synchronized, server-authoritative deterministic physics."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root">
+      <div style="position:fixed;inset:0;background:#000000;z-index:9999;"></div>
+      <!-- Screen-reader & crawler semantic summary (hidden visually so #000 preloader has zero FOUC) -->
+      <main style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;">
+        <h1>Magnetic Rope Game</h1>
+        <p>Place magnets inside the braided rope without triggering a snap. Play 2-6 player Pass &amp; Play, solo vs. AI bots, or online multiplayer.</p>
+      </main>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

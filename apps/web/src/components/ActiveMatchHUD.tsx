@@ -1,0 +1,305 @@
+import React from 'react';
+import type { PlayerSlot } from '@mrg/shared';
+
+interface ActiveMatchHUDProps {
+  players: PlayerSlot[];
+  activePlayerIndex: number;
+  totalMagnets: number;
+  turnLabel: string;
+  timerSec?: number | null;
+  statusBanner: string | null;
+  footerLabel: string;
+  canSlowMo: boolean;
+  onSlowMo: () => void;
+  onPause: () => void;
+  onChatOrMute: () => void;
+  muted: boolean;
+}
+
+/**
+ * Mockup 2 Active Match HUD:
+ * Top-left circular Pause button, center bronze VS pill with gold Turn badge,
+ * top-right Chat/Audio button, and subtle bottom rule footer (0 bottom nav!).
+ */
+export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
+  players,
+  activePlayerIndex,
+  totalMagnets,
+  turnLabel,
+  timerSec,
+  statusBanner,
+  footerLabel,
+  canSlowMo,
+  onSlowMo,
+  onPause,
+  onChatOrMute,
+  muted,
+}) => {
+  const p1 = players[0];
+  const p2 = players[1];
+
+  return (
+    <>
+      {/* Top Floating HUD */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 'max(10px, env(safe-area-inset-top, 10px))',
+          left: '12px',
+          right: '12px',
+          zIndex: 20,
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: '8px',
+          pointerEvents: 'none',
+        }}
+      >
+        {/* Top-Left Pause Button */}
+        <button
+          type="button"
+          className="bronze-pill"
+          onClick={onPause}
+          aria-label="Pause Menu"
+          style={{
+            width: '40px',
+            height: '40px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontWeight: 800,
+            fontSize: '0.9rem',
+            pointerEvents: 'auto',
+            flexShrink: 0,
+          }}
+        >
+          ❚❚
+        </button>
+
+        {/* Center Bronze Match Card */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            pointerEvents: 'auto',
+            maxWidth: '420px',
+            flex: 1,
+          }}
+        >
+          {/* Gold Top Tab */}
+          <div
+            style={{
+              background: 'linear-gradient(180deg, #f3d098 0%, #c68e4a 100%)',
+              color: '#2b1808',
+              fontWeight: 800,
+              fontSize: '0.72rem',
+              letterSpacing: '0.06em',
+              padding: '3px 14px',
+              borderRadius: '10px 10px 0 0',
+              border: '1px solid #96612b',
+              borderBottom: 'none',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
+            }}
+          >
+            {turnLabel} {timerSec !== null && timerSec !== undefined ? `⏱ ${timerSec}` : ''}
+          </div>
+
+          {/* Bronze Player VS Bar */}
+          <div
+            className="bronze-pill"
+            style={{
+              borderRadius: '14px',
+              padding: '7px 14px',
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            {players.length <= 2 && p1 && p2 ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <div style={{ textAlign: 'right', lineHeight: 1.15 }}>
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: activePlayerIndex === 0 ? '#fff5e4' : '#c8b6a2',
+                      }}
+                    >
+                      {p1.name}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#e2bd89', fontWeight: 700 }}>
+                      🧲 {p1.remainingMagnets} / {totalMagnets}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '999px',
+                      background: p1.color,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#1b1410',
+                      fontWeight: 800,
+                      fontSize: '0.78rem',
+                      overflow: 'hidden',
+                      border: activePlayerIndex === 0 ? '2px solid #fff' : 'none',
+                    }}
+                  >
+                    {p1.avatarUrl ? (
+                      <img
+                        src={p1.avatarUrl}
+                        alt={p1.name}
+                        referrerPolicy="no-referrer"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      p1.name.slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                </div>
+
+                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d7b589' }}>VS</span>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '999px',
+                      background: p2.color,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#1b1410',
+                      fontWeight: 800,
+                      fontSize: '0.78rem',
+                      overflow: 'hidden',
+                      border: activePlayerIndex === 1 ? '2px solid #fff' : 'none',
+                    }}
+                  >
+                    {p2.avatarUrl ? (
+                      <img
+                        src={p2.avatarUrl}
+                        alt={p2.name}
+                        referrerPolicy="no-referrer"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      p2.name.slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: activePlayerIndex === 1 ? '#fff5e4' : '#c8b6a2',
+                      }}
+                    >
+                      {p2.name}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#e2bd89', fontWeight: 700 }}>
+                      🧲 {p2.remainingMagnets} / {totalMagnets}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', width: '100%' }}>
+                {players.map((p, idx) => (
+                  <span
+                    key={p.id}
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '8px',
+                      background: idx === activePlayerIndex ? 'rgba(236, 194, 131, 0.25)' : 'transparent',
+                      border: `1px solid ${idx === activePlayerIndex ? p.color : 'transparent'}`,
+                    }}
+                  >
+                    {p.name}: {p.remainingMagnets}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Live Status / Snap Alert + Slow-Mo Replay Pill */}
+          {(statusBanner || canSlowMo) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              {statusBanner && (
+                <div
+                  className="bronze-pill"
+                  style={{
+                    padding: '4px 12px',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    color: statusBanner.startsWith('SNAP') ? '#facc15' : '#f7efe2',
+                  }}
+                >
+                  {statusBanner}
+                </div>
+              )}
+              {canSlowMo && (
+                <button
+                  type="button"
+                  className="btn-gold"
+                  style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+                  onClick={onSlowMo}
+                >
+                  0.35x Replay
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Top-Right Mute / Chat Button */}
+        <button
+          type="button"
+          className="bronze-pill"
+          onClick={onChatOrMute}
+          aria-label="Toggle Sound"
+          style={{
+            width: '40px',
+            height: '40px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '1rem',
+            pointerEvents: 'auto',
+            flexShrink: 0,
+          }}
+        >
+          {muted ? '🔇' : '🔊'}
+        </button>
+      </div>
+
+      {/* Subtle Bottom Match Rule Footer (Mockup 2) */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 'max(10px, env(safe-area-inset-bottom, 10px))',
+          left: 0,
+          right: 0,
+          textAlign: 'center',
+          fontSize: '0.74rem',
+          fontWeight: 600,
+          color: 'rgba(247, 239, 226, 0.72)',
+          textShadow: '0 1px 3px rgba(0,0,0,0.6)',
+          pointerEvents: 'none',
+          zIndex: 15,
+        }}
+      >
+        {footerLabel}
+      </div>
+    </>
+  );
+};

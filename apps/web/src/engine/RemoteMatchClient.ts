@@ -1,0 +1,685 @@
+import type {
+  MatchOverPayload,
+  RoomConfig,
+  RoomSnapshotPayload,
+  TurnSimulationPayload,
+  WsEnvelope,
+} from '@mrg/shared';
+
+export interface RemoteClientCallbacks {
+  onSnapshot: (snap: RoomSnapshotPayload) => void;
+  onSimulation: (sim: TurnSimulationPayload) => void;
+  onTurnStart: (turn: { turn: number; activePlayerId: string; turnDeadlineMs: number | null }) => void;
+  onOpponentDrag: (drag: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean }) => void;
+  onMatchOver: (over: MatchOverPayload) => void;
+  onActionRejected: (reason: string) => void;
+  onConnectionStatus: (msg: string) => void;
+}
+
+export interface AuthUserProfile {
+  id: string;
+  username: string;
+  avatarUrl?: string | null;
+  mmr: number;
+  wins: number;
+  losses: number;
+  provider: 'GUEST' | 'GOOGLE';
+  profileComplete?: boolean;
+}
+
+const SESSION_KEY = 'mrg_auth_session';
+const ACTIVE_ROOM_KEY = 'mrg_active_room';
+const CF_RELAY_URL = 'wss://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
+
+export interface SavedRoomSession {
+  wsUrl: string;
+  roomToken: string;
+  roomCode?: string;
+  roomId?: string;
+}
+
+export class RemoteMatchClient {
+  private apiBase: string;
+  private authToken: string | null = null;
+  public userId: string | null = null;
+  public username: string | null = null;
+  public user: AuthUserProfile | null = null;
+  private ws: WebSocket | null = null;
+  private relayWs: WebSocket | null = null;
+  private lastDragSent = 0;
+  private activeRoomId: string | null = null;
+  private activeRoomToken: string | null = null;
+  private activeCallbacks: RemoteClientCallbacks | null = null;
+  private pollTimer: number | null = null;
+  private useHttpTransport = false;
+  private lastSimTurn = 0;
+  private lastTurnSeen = 0;
+  private lastPhaseSeen: string | null = null;
+  private lastPlayersSeen = 0;
+  private lastReadyMaskSeen = '';
+  private matchOverEmitted = false;
+  private pollInFlight = false;
+  private placeInFlight = false;
+  private consecutivePollFailures = 0;
+  private onlineListener: (() => void) | null = null;
+  private visibilityListener: (() => void) | null = null;
+
+  getSavedActiveRoom(): SavedRoomSession | null {
+    try {
+      const raw = sessionStorage.getItem(ACTIVE_ROOM_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as SavedRoomSession;
+      return parsed?.roomToken && parsed?.wsUrl ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveActiveRoom(session: SavedRoomSession): void {
+    try {
+      sessionStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify(session));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  clearSavedActiveRoom(): void {
+    try {
+      sessionStorage.removeItem(ACTIVE_ROOM_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  constructor(apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:3001') {
+    this.apiBase = apiBase.replace(/\/$/, '');
+    this.restoreSession();
+  }
+
+  private restoreSession(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { token: string; user: AuthUserProfile };
+      if (parsed.token && parsed.user?.id) {
+        this.authToken = parsed.token;
+        this.user = parsed.user;
+        this.userId = parsed.user.id;
+        this.username = parsed.user.username;
+      }
+    } catch {
+      // Ignore corrupt session
+    }
+  }
+
+  private saveSession(token: string, user: AuthUserProfile): void {
+    this.authToken = token;
+    this.user = user;
+    this.userId = user.id;
+    this.username = user.username;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ token, user }));
+    }
+  }
+
+  logout(): void {
+    this.authToken = null;
+    this.user = null;
+    this.userId = null;
+    this.username = null;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SESSION_KEY);
+    }
+  }
+
+  get isGoogleAuthenticated(): boolean {
+    return Boolean(this.authToken && this.user?.provider === 'GOOGLE');
+  }
+
+  async loginWithGoogle(credential: string): Promise<AuthUserProfile> {
+    const res = await fetch(`${this.apiBase}/v1/auth/google`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Google sign-in failed');
+    }
+    const data = await res.json();
+    this.saveSession(data.token, data.user);
+    return data.user;
+  }
+
+  async updateProfileName(username: string): Promise<AuthUserProfile> {
+    if (!this.authToken) throw new Error('GOOGLE_AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/me`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.authToken}`,
+      },
+      body: JSON.stringify({ username }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Profile update failed');
+    }
+    const data = await res.json();
+    this.saveSession(data.token, data.user);
+    return data.user;
+  }
+
+  async createCustomRoom(config: Partial<RoomConfig>): Promise<{
+    roomId: string;
+    roomCode: string;
+    wsUrl: string;
+    roomToken: string;
+    snapshot?: RoomSnapshotPayload;
+  }> {
+    if (!this.isGoogleAuthenticated) throw new Error('GOOGLE_AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.authToken}`,
+      },
+      body: JSON.stringify(config),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Failed to create room');
+    }
+    return res.json();
+  }
+
+  async joinRoomByCode(code: string): Promise<{
+    roomId: string;
+    roomCode: string;
+    wsUrl: string;
+    roomToken: string;
+    snapshot?: RoomSnapshotPayload;
+  }> {
+    if (!this.isGoogleAuthenticated) throw new Error('GOOGLE_AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/rooms/${encodeURIComponent(code.trim().toUpperCase())}`, {
+      headers: { authorization: `Bearer ${this.authToken}` },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Room not found');
+    }
+    return res.json();
+  }
+
+  async enqueueMatchmaking(ropeSize = 'MEDIUM'): Promise<any> {
+    if (!this.isGoogleAuthenticated) throw new Error('GOOGLE_AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/matchmaking/enqueue`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.authToken}`,
+      },
+      body: JSON.stringify({ region: 'global', mode: 'QUICK_MATCH', ropeSize }),
+    });
+    if (!res.ok) throw new Error('Matchmaking failed');
+    return res.json();
+  }
+
+  async cancelMatchmaking(): Promise<void> {
+    if (!this.authToken) return;
+    await fetch(`${this.apiBase}/v1/matchmaking/enqueue`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${this.authToken}` },
+    }).catch(() => {});
+  }
+
+  async pollMatchmaking(): Promise<any> {
+    const res = await fetch(`${this.apiBase}/v1/matchmaking/status`, {
+      headers: { authorization: `Bearer ${this.authToken}` },
+    });
+    return res.json();
+  }
+
+  connectWebSocket(
+    wsUrl: string,
+    roomToken: string,
+    cb: RemoteClientCallbacks,
+    initialInfo?: { roomId?: string; roomCode?: string; snapshot?: RoomSnapshotPayload }
+  ): void {
+    this.disconnect();
+    this.activeRoomToken = roomToken;
+    this.activeRoomId = initialInfo?.roomId ?? this.decodeRoomIdFromToken(roomToken);
+    this.activeCallbacks = cb;
+    this.lastSimTurn = 0;
+    this.lastTurnSeen = 0;
+    this.lastPhaseSeen = null;
+    this.matchOverEmitted = false;
+    this.consecutivePollFailures = 0;
+
+    if (this.activeRoomId) {
+      this.saveActiveRoom({
+        wsUrl,
+        roomToken,
+        roomId: this.activeRoomId,
+        roomCode: initialInfo?.roomCode ?? initialInfo?.snapshot?.roomCode,
+      });
+    }
+
+    if (initialInfo?.snapshot) {
+      this.lastPhaseSeen = initialInfo.snapshot.phase;
+      this.lastTurnSeen = initialInfo.snapshot.currentTurn;
+      cb.onSnapshot(initialInfo.snapshot);
+    }
+
+    const isLocalWs =
+      wsUrl.startsWith('ws://localhost') ||
+      wsUrl.startsWith('ws://127.0.0.1');
+
+    if (!isLocalWs) {
+      this.startHttpPolling();
+      return;
+    }
+
+    this.useHttpTransport = false;
+    const ws = new WebSocket(wsUrl);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'ROOM_AUTH', ts: Date.now(), payload: { roomToken } }));
+    };
+
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data as string) as WsEnvelope<any>;
+      if (msg.type === 'ROOM_SNAPSHOT') cb.onSnapshot(msg.payload);
+      else if (msg.type === 'TURN_SIMULATION') cb.onSimulation(msg.payload);
+      else if (msg.type === 'TURN_START') cb.onTurnStart(msg.payload);
+      else if (msg.type === 'OPPONENT_DRAG_PREVIEW') cb.onOpponentDrag(msg.payload);
+      else if (msg.type === 'MATCH_OVER') cb.onMatchOver(msg.payload);
+      else if (msg.type === 'ACTION_REJECTED') cb.onActionRejected(msg.payload.reason);
+      else if (msg.type === 'PLAYER_CONNECTION_STATUS') {
+        cb.onConnectionStatus(`Player ${msg.payload.status.toLowerCase()}`);
+      }
+    };
+
+    ws.onclose = () => {
+      if (this.activeRoomId && this.activeCallbacks && !this.useHttpTransport) {
+        this.startHttpPolling();
+      }
+    };
+  }
+
+  private decodeRoomIdFromToken(token: string): string | null {
+    try {
+      const parts = token.split('.');
+      if (parts.length < 2) return null;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const json = JSON.parse(atob(b64));
+      return typeof json.roomId === 'string' ? json.roomId : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private startHttpPolling(): void {
+    if (!this.activeRoomId || !this.activeRoomToken) return;
+    this.useHttpTransport = true;
+    if (this.relayWs) {
+      this.relayWs.onclose = null;
+      this.relayWs.close();
+      this.relayWs = null;
+    }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.onlineListener = () => {
+      void this.pollRoomState();
+    };
+    this.visibilityListener = () => {
+      if (document.visibilityState === 'visible') {
+        void this.pollRoomState();
+      }
+    };
+    window.addEventListener('online', this.onlineListener);
+    document.addEventListener('visibilitychange', this.visibilityListener);
+
+    void this.pollRoomState();
+    this.connectRelayWs();
+    this.pollTimer = window.setInterval(() => {
+      void this.pollRoomState();
+    }, 450);
+  }
+
+  private connectRelayWs(): void {
+    if (!this.activeRoomId || this.relayWs) return;
+    try {
+      const uid = encodeURIComponent(this.userId ?? 'anon');
+      const rws = new WebSocket(`${CF_RELAY_URL}/ws/${this.activeRoomId}?userId=${uid}`);
+      this.relayWs = rws;
+
+      rws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data as string) as WsEnvelope<any>;
+          if (msg.type === 'SYNC_STATE' && msg.payload) {
+            this.applyPolledState(msg.payload);
+          } else if (msg.type === 'SYNC_WAKEUP') {
+            void this.pollRoomState();
+          } else if (msg.type === 'DRAG_PREVIEW' && msg.payload?.playerId !== this.userId) {
+            this.activeCallbacks?.onOpponentDrag(msg.payload);
+          }
+        } catch {
+          // Ignore malformed relay frames
+        }
+      };
+
+      rws.onclose = () => {
+        if (this.relayWs === rws) {
+          this.relayWs = null;
+        }
+      };
+    } catch {
+      // Fallback to 204 delta polling seamlessly
+    }
+  }
+
+  private sendRelay(type: string, payload: unknown): void {
+    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+      this.relayWs.send(JSON.stringify({ type, ts: Date.now(), payload }));
+    }
+  }
+
+  private async pollRoomState(): Promise<void> {
+    if (!this.activeRoomId || !this.activeRoomToken || !this.activeCallbacks || this.pollInFlight) return;
+    this.pollInFlight = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+    const params = new URLSearchParams();
+    if (this.lastPhaseSeen) params.set('sincePhase', this.lastPhaseSeen);
+    if (this.lastTurnSeen > 0) params.set('sinceTurn', String(this.lastTurnSeen));
+    if (this.lastPlayersSeen > 0) params.set('sincePlayers', String(this.lastPlayersSeen));
+    if (this.lastReadyMaskSeen) params.set('sinceReady', this.lastReadyMaskSeen);
+
+    try {
+      const res = await fetch(
+        `${this.apiBase}/v1/rooms/id/${this.activeRoomId}/state?${params.toString()}`,
+        {
+          cache: 'no-store',
+          headers: { 'x-room-token': this.activeRoomToken },
+          signal: controller.signal,
+        }
+      );
+      if (res.status === 204) {
+        if (this.consecutivePollFailures >= 5) {
+          this.activeCallbacks.onConnectionStatus('Reconnected!');
+        }
+        this.consecutivePollFailures = 0;
+        return;
+      }
+      if (res.status === 404 || res.status === 401) {
+        this.clearSavedActiveRoom();
+        this.activeCallbacks.onConnectionStatus('Room session ended');
+        if (this.pollTimer !== null) {
+          window.clearInterval(this.pollTimer);
+          this.pollTimer = null;
+        }
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP_${res.status}`);
+      }
+      const data = (await res.json()) as {
+        snapshot: RoomSnapshotPayload;
+        lastSimulation?: TurnSimulationPayload | null;
+        dragPreview?: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean } | null;
+        matchOver?: MatchOverPayload | null;
+      };
+      if (this.consecutivePollFailures >= 5) {
+        this.activeCallbacks.onConnectionStatus('Reconnected!');
+      }
+      this.consecutivePollFailures = 0;
+      this.applyPolledState(data);
+    } catch {
+      this.consecutivePollFailures += 1;
+      if (this.consecutivePollFailures === 5) {
+        this.activeCallbacks?.onConnectionStatus('Reconnecting to match...');
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      this.pollInFlight = false;
+    }
+  }
+
+  private applyPolledState(data: {
+    snapshot?: RoomSnapshotPayload;
+    lastSimulation?: TurnSimulationPayload | null;
+    dragPreview?: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean } | null;
+    matchOver?: MatchOverPayload | null;
+  }): void {
+    const cb = this.activeCallbacks;
+    if (!cb || !data.snapshot) return;
+
+    const snap = data.snapshot;
+
+    if (data.lastSimulation && data.lastSimulation.turn > this.lastSimTurn) {
+      this.lastSimTurn = data.lastSimulation.turn;
+      cb.onSimulation(data.lastSimulation);
+    }
+
+    if (
+      snap.phase === 'PLAYING' &&
+      snap.activePlayerId &&
+      (this.lastPhaseSeen !== 'PLAYING' || snap.currentTurn !== this.lastTurnSeen)
+    ) {
+      cb.onTurnStart({
+        turn: snap.currentTurn,
+        activePlayerId: snap.activePlayerId,
+        turnDeadlineMs: snap.turnDeadlineMs,
+      });
+    }
+
+    this.lastPhaseSeen = snap.phase;
+    this.lastTurnSeen = snap.currentTurn;
+    this.lastPlayersSeen = snap.players.length;
+    this.lastReadyMaskSeen = snap.players.map((p) => (p.ready ? '1' : '0')).join('');
+    cb.onSnapshot(snap);
+
+    if (data.dragPreview && data.dragPreview.playerId !== this.userId) {
+      cb.onOpponentDrag(data.dragPreview);
+    }
+
+    if (data.matchOver && !this.matchOverEmitted) {
+      this.matchOverEmitted = true;
+      cb.onMatchOver(data.matchOver);
+    } else if (snap.phase === 'PLAYING') {
+      this.matchOverEmitted = false;
+    }
+  }
+
+  private async postRoomAction(path: string, body: unknown): Promise<void> {
+    if (!this.activeRoomId || !this.activeRoomToken) return;
+    const isSilent = path === 'drag';
+    const maxAttempts = isSilent ? 1 : 3;
+    const delays = [0, 150, 400];
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, delays[attempt] ?? 400));
+      }
+      if (!this.activeRoomId || !this.activeRoomToken) return;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch(`${this.apiBase}/v1/rooms/id/${this.activeRoomId}/${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-room-token': this.activeRoomToken,
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 503 || res.status >= 500) {
+          if (attempt < maxAttempts - 1) continue;
+        }
+        if (!res.ok) {
+          if (res.status === 409) {
+            void this.pollRoomState();
+            return;
+          }
+          if (!isSilent) {
+            this.activeCallbacks?.onActionRejected(data.error ?? 'ACTION_FAILED');
+          }
+          return;
+        }
+        if (data.simulation) {
+          const statePayload = {
+            snapshot: data.snapshot,
+            lastSimulation: data.simulation,
+            matchOver: data.matchOver ?? null,
+          };
+          this.applyPolledState(statePayload);
+          this.sendRelay('SYNC_STATE', statePayload);
+        } else if (data.snapshot) {
+          const statePayload = { snapshot: data.snapshot };
+          this.applyPolledState(statePayload);
+          this.sendRelay('SYNC_STATE', statePayload);
+        }
+        return;
+      } catch {
+        if (attempt >= maxAttempts - 1 && !isSilent) {
+          this.activeCallbacks?.onConnectionStatus('Network unstable — retrying sync...');
+          void this.pollRoomState();
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    }
+  }
+
+  sendStartMatch(): void {
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      void this.postRoomAction('start', {});
+      return;
+    }
+    this.send('LOBBY_START_MATCH', {});
+  }
+
+  sendReady(ready: boolean): void {
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      void this.postRoomAction('ready', { ready });
+      return;
+    }
+    this.send('LOBBY_READY', { ready });
+  }
+
+  sendUpdateConfig(patch: Partial<RoomConfig>): void {
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      void this.postRoomAction('config', patch);
+      return;
+    }
+    this.send('LOBBY_UPDATE_CONFIG', patch);
+  }
+
+  sendEmote(emoteId: string): void {
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      void this.postRoomAction('emote', { emoteId });
+      return;
+    }
+    this.send('SEND_EMOTE', { emoteId });
+  }
+
+  async fetchDailyPuzzle(): Promise<any> {
+    const res = await fetch(`${this.apiBase}/v1/puzzles/daily`);
+    if (!res.ok) throw new Error('Failed to load daily puzzle');
+    return res.json();
+  }
+
+  sendDragPreview(turn: number, xFp: number, yFp: number, active: boolean): void {
+    const now = Date.now();
+    if (now - this.lastDragSent < 50) return;
+    this.lastDragSent = now;
+    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+      this.sendRelay('DRAG_PREVIEW', {
+        playerId: this.userId ?? 'anon',
+        xFp,
+        yFp,
+        active,
+        isValid: true,
+      });
+      return;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.send('DRAG_PREVIEW', { turn, xFp, yFp, active });
+    }
+  }
+
+  sendPlaceMagnet(turn: number, xFp: number, yFp: number): void {
+    if (this.placeInFlight) return;
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.placeInFlight = true;
+      void this.postRoomAction('place', { turn, xFp, yFp, variantId: 'STANDARD' }).finally(() => {
+        this.placeInFlight = false;
+      });
+      return;
+    }
+    this.send('PLACE_MAGNET', { turn, xFp, yFp, variantId: 'STANDARD' });
+  }
+
+  sendRematch(): void {
+    if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      void this.postRoomAction('rematch', {});
+      return;
+    }
+    this.send('REQUEST_REMATCH', {});
+  }
+
+  disconnect(preserveSavedRoom = false): void {
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (this.onlineListener) {
+      window.removeEventListener('online', this.onlineListener);
+      this.onlineListener = null;
+    }
+    if (this.visibilityListener) {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
+    if (!preserveSavedRoom) {
+      this.clearSavedActiveRoom();
+      if (this.useHttpTransport && this.activeRoomId && this.activeRoomToken) {
+        const roomId = this.activeRoomId;
+        const token = this.activeRoomToken;
+        void fetch(`${this.apiBase}/v1/rooms/id/${roomId}/leave`, {
+          method: 'POST',
+          headers: { 'x-room-token': token },
+        }).catch(() => {});
+      }
+    }
+    this.useHttpTransport = false;
+    this.activeRoomId = null;
+    this.activeRoomToken = null;
+    this.activeCallbacks = null;
+    this.consecutivePollFailures = 0;
+    if (this.relayWs) {
+      this.relayWs.onclose = null;
+      this.relayWs.close();
+      this.relayWs = null;
+    }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+  }
+
+  private send(type: string, payload: unknown): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type, ts: Date.now(), payload }));
+    }
+  }
+}
