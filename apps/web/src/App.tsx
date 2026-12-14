@@ -116,8 +116,12 @@ export const App: React.FC = () => {
   const mmPollRef = useRef<number | null>(null);
 
   if (!remoteClientRef.current) {
+    const defaultApiBase =
+      window.location.hostname.endsWith('.pages.dev')
+        ? 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev'
+        : window.location.origin;
     remoteClientRef.current = new RemoteMatchClient(
-      import.meta.env.VITE_API_URL ?? window.location.origin
+      import.meta.env.VITE_API_URL ?? defaultApiBase
     );
   }
 

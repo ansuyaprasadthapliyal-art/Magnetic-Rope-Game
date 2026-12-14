@@ -9,6 +9,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/workerStore.d.ts",
+      "import": "./dist/workerStore.js",
+      "default": "./dist/workerStore.js"
+    },
+    "./keys": {
+      "types": "./dist/keys.d.ts",
+      "import": "./dist/keys.js",
+      "default": "./dist/keys.js"
     }
   },
   "scripts": {
@@ -16,6 +26,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@upstash/redis": "^1.41.1",
     "ioredis": "^5.4.2",
     "pg": "^8.13.1"
   },

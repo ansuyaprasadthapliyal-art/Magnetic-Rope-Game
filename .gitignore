@@ -8,6 +8,7 @@ node_modules/
 
 # Build & Deploy Artifacts
 dist/
+dist-worker/
 dist-vercel/
 .vercel/
 .wrangler/

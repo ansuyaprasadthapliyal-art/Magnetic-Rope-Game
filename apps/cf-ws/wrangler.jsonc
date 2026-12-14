@@ -3,6 +3,9 @@
   "name": "magnetic-rope-ws",
   "main": "src/index.ts",
   "compatibility_date": "2025-02-04",
+  "vars": {
+    "PUBLIC_WS_URL": "wss://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev/ws"
+  },
   "durable_objects": {
     "bindings": [
       {

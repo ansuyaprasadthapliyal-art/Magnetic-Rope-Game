@@ -1,0 +1,633 @@
+import type { Context, Hono } from 'hono';
+import { RedisKeys } from '@mrg/database/keys';
+import type { WorkerKeyValueStore } from '@mrg/database/worker';
+import {
+  createInitialWorldState,
+  placeMagnetAndSimulate,
+  validatePlacement,
+} from '@mrg/physics';
+import {
+  DEFAULT_OFFLINE_CONFIG,
+  PLAYER_COLORS,
+  type MatchOverPayload,
+  type RoomConfig,
+  type RoomSnapshotPayload,
+  type TurnSimulationPayload,
+} from '@mrg/shared';
+import { getRuntimeDeps, type Env } from '../env.js';
+import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
+
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function generateRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+async function getRoomTokenClaims(
+  c: Context<{ Bindings: Env }>,
+  jwtSecret: string
+): Promise<RoomTokenClaims | null> {
+  const headerToken = c.req.header('x-room-token');
+  const authHeader = c.req.header('authorization');
+  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const token = headerToken && headerToken.length > 0 ? headerToken : bearer;
+  if (!token) return null;
+  return verifyJwt<RoomTokenClaims>(token, jwtSecret);
+}
+
+async function withRoomLock<T>(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  fn: () => Promise<T>
+): Promise<T | null> {
+  const lockKey = RedisKeys.roomLock(roomId);
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (await store.acquireLock(lockKey, 3000)) {
+      try {
+        return await fn();
+      } finally {
+        await store.releaseLock(lockKey);
+      }
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return null;
+}
+
+const roomSimKey = (roomId: string) => `room:sim:${roomId}`;
+const roomDragKey = (roomId: string) => `room:drag:${roomId}`;
+const roomEmoteKey = (roomId: string) => `room:emote:${roomId}`;
+const roomOverKey = (roomId: string) => `room:over:${roomId}`;
+const roomHeartbeatKey = (roomId: string, userId: string) => `room:hb:${roomId}:${userId}`;
+
+export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
+  app.post('/v1/rooms', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims || claims.provider !== 'GOOGLE') {
+      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as Partial<RoomConfig>;
+    const roomId = crypto.randomUUID();
+    const roomCode = generateRoomCode();
+    const config: RoomConfig = {
+      ropeSize: body?.ropeSize ?? DEFAULT_OFFLINE_CONFIG.ropeSize,
+      surface: body?.surface ?? DEFAULT_OFFLINE_CONFIG.surface,
+      magnetsPerPlayer: body?.magnetsPerPlayer ?? 10,
+      turnTimerSec: body?.turnTimerSec ?? 25,
+      playerCap: Math.min(6, Math.max(2, body?.playerCap ?? 2)),
+      allowSpectators: body?.allowSpectators ?? true,
+    };
+
+    const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
+    const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
+    const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
+
+    const initialSnapshot: RoomSnapshotPayload = {
+      roomId,
+      roomCode,
+      phase: 'LOBBY',
+      config,
+      players: [
+        {
+          id: claims.sub,
+          name: claims.username,
+          avatarUrl: myAvatarUrl,
+          color: PLAYER_COLORS[0],
+          remainingMagnets: config.magnetsPerPlayer,
+          isHost: true,
+          ready: true,
+          connected: true,
+          isBot: false,
+          mmr: 1000,
+        },
+      ],
+      spectatorCount: 0,
+      currentTurn: 1,
+      activePlayerId: null,
+      turnDeadlineMs: null,
+      worldState: createInitialWorldState(config.ropeSize, config.surface),
+    };
+
+    await Promise.all([
+      deps.store.set(RedisKeys.roomCode(roomCode), roomId, 7200),
+      deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(initialSnapshot), 7200),
+    ]);
+
+    const roomToken = await signJwt<RoomTokenClaims>(
+      {
+        sub: claims.sub,
+        username: claims.username,
+        roomId,
+        role: 'PLAYER',
+        exp: Math.floor(Date.now() / 1000) + 7200,
+      },
+      deps.jwtSecret
+    );
+
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({
+      roomId,
+      roomCode,
+      wsUrl: deps.publicWsUrl,
+      roomToken,
+      config,
+      snapshot: initialSnapshot,
+    });
+  });
+
+  app.get('/v1/rooms/:code', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims || claims.provider !== 'GOOGLE') {
+      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    }
+
+    const code = c.req.param('code').trim().toUpperCase();
+    const roomId = await deps.store.get(RedisKeys.roomCode(code));
+    if (!roomId) {
+      return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
+    }
+
+    const result = await withRoomLock(deps.store, roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(roomId));
+      if (!rawState) return { error: 'ROOM_EXPIRED' as const, status: 404 as const };
+
+      const snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
+      const existing = snapshot.players.find((p) => p.id === claims.sub);
+
+      const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
+      const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
+      const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
+
+      if (existing) {
+        existing.connected = true;
+        existing.name = claims.username;
+        existing.avatarUrl = myAvatarUrl;
+        await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(snapshot), 7200);
+        return { snapshot, role: 'PLAYER' as const };
+      }
+
+      const isFull = snapshot.players.length >= snapshot.config.playerCap;
+      if (isFull && !snapshot.config.allowSpectators) {
+        return { error: 'ROOM_FULL' as const, status: 409 as const };
+      }
+
+      const role: 'PLAYER' | 'SPECTATOR' =
+        !isFull && snapshot.phase === 'LOBBY' ? 'PLAYER' : 'SPECTATOR';
+
+      if (role === 'PLAYER') {
+        snapshot.players.push({
+          id: claims.sub,
+          name: claims.username,
+          avatarUrl: myAvatarUrl,
+          color: PLAYER_COLORS[snapshot.players.length % PLAYER_COLORS.length],
+          remainingMagnets: snapshot.config.magnetsPerPlayer,
+          isHost: snapshot.players.length === 0,
+          ready: false,
+          connected: true,
+          isBot: false,
+          mmr: 1000,
+        });
+      } else {
+        snapshot.spectatorCount += 1;
+      }
+
+      await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(snapshot), 7200);
+      return { snapshot, role };
+    });
+
+    if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+
+    const roomToken = await signJwt<RoomTokenClaims>(
+      {
+        sub: claims.sub,
+        username: claims.username,
+        roomId,
+        role: result.role,
+        exp: Math.floor(Date.now() / 1000) + 7200,
+      },
+      deps.jwtSecret
+    );
+
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({
+      roomId,
+      roomCode: code,
+      wsUrl: deps.publicWsUrl,
+      roomToken,
+      role: result.role,
+      config: result.snapshot.config,
+      snapshot: result.snapshot,
+    });
+  });
+
+  app.get('/v1/rooms/id/:roomId/state', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    const roomIdParam = c.req.param('roomId');
+    if (!claims || claims.roomId !== roomIdParam) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+    if (!rawState) {
+      return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
+    }
+
+    const snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
+    let turnAutoAdvanced = false;
+    if (
+      snapshot.phase === 'PLAYING' &&
+      snapshot.turnDeadlineMs &&
+      snapshot.players.length >= 2 &&
+      Date.now() > snapshot.turnDeadlineMs + 2500
+    ) {
+      const updated = await withRoomLock(deps.store, claims.roomId, async () => {
+        const freshRaw = await deps.store.get(RedisKeys.roomState(claims.roomId));
+        if (!freshRaw) return snapshot;
+        const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
+        if (
+          room.phase === 'PLAYING' &&
+          room.turnDeadlineMs &&
+          room.players.length >= 2 &&
+          Date.now() > room.turnDeadlineMs + 2500
+        ) {
+          const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
+          const nextPlayer = room.players[(curIdx + 1) % room.players.length];
+          room.currentTurn += 1;
+          room.activePlayerId = nextPlayer.id;
+          room.turnDeadlineMs =
+            room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+          await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+          turnAutoAdvanced = true;
+        }
+        return room;
+      });
+      if (updated) {
+        Object.assign(snapshot, updated);
+      }
+    }
+
+    const readyMask = snapshot.players.map((p) => (p.ready ? '1' : '0')).join('');
+    if (
+      !turnAutoAdvanced &&
+      c.req.query('sincePhase') === snapshot.phase &&
+      c.req.query('sinceTurn') === String(snapshot.currentTurn) &&
+      c.req.query('sincePlayers') === String(snapshot.players.length) &&
+      c.req.query('sinceReady') === readyMask
+    ) {
+      c.executionCtx.waitUntil(
+        deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10).catch(() => {})
+      );
+      c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return c.body(null, 204);
+    }
+
+    const [simRaw, dragRaw, emoteRaw, overRaw] = await Promise.all([
+      deps.store.get(roomSimKey(claims.roomId)),
+      deps.store.get(roomDragKey(claims.roomId)),
+      deps.store.get(roomEmoteKey(claims.roomId)),
+      deps.store.get(roomOverKey(claims.roomId)),
+      deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10),
+    ]);
+
+    if (snapshot.players.length > 0) {
+      const heartbeats = await Promise.all(
+        snapshot.players.map((p) =>
+          p.id === claims.sub ? Promise.resolve('1') : deps.store.get(roomHeartbeatKey(claims.roomId, p.id))
+        )
+      );
+      snapshot.players = snapshot.players.map((p, idx) => ({
+        ...p,
+        connected: Boolean(heartbeats[idx]),
+      }));
+    }
+
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({
+      snapshot,
+      lastSimulation: simRaw ? (JSON.parse(simRaw) as TurnSimulationPayload) : null,
+      dragPreview: dragRaw ? JSON.parse(dragRaw) : null,
+      lastEmote: emoteRaw ? JSON.parse(emoteRaw) : null,
+      matchOver: overRaw ? (JSON.parse(overRaw) as MatchOverPayload) : null,
+    });
+  });
+
+  app.post('/v1/rooms/id/:roomId/ready', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { ready?: boolean };
+    const snapshot = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return null;
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+      const player = room.players.find((p) => p.id === claims.sub);
+      if (player && room.phase === 'LOBBY') {
+        player.ready = Boolean(body?.ready);
+        await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+      }
+      return room;
+    });
+
+    if (!snapshot) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ snapshot });
+  });
+
+  app.post('/v1/rooms/id/:roomId/config', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const patch = (await c.req.json().catch(() => ({}))) as Partial<RoomConfig>;
+    const result = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+      const player = room.players.find((p) => p.id === claims.sub);
+      if (!player?.isHost || room.phase !== 'LOBBY') {
+        return { error: 'FORBIDDEN' as const, status: 403 as const };
+      }
+
+      room.config = {
+        ...room.config,
+        ...patch,
+        magnetsPerPlayer: Math.min(14, Math.max(4, patch.magnetsPerPlayer ?? room.config.magnetsPerPlayer)),
+        turnTimerSec: Math.min(60, Math.max(10, patch.turnTimerSec ?? room.config.turnTimerSec)),
+        playerCap: Math.min(6, Math.max(2, patch.playerCap ?? room.config.playerCap)),
+      };
+
+      for (const p of room.players) {
+        p.remainingMagnets = room.config.magnetsPerPlayer;
+      }
+      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
+      await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+      return { snapshot: room };
+    });
+
+    if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    return c.json(result);
+  });
+
+  app.post('/v1/rooms/id/:roomId/start', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const result = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+      const host = room.players.find((p) => p.id === claims.sub);
+      if (!host?.isHost) {
+        return { error: 'ONLY_HOST_CAN_START' as const, status: 403 as const };
+      }
+      if (room.players.length < 2) {
+        return { error: 'NEED_AT_LEAST_2_PLAYERS' as const, status: 400 as const };
+      }
+      const unready = room.players.some((p) => !p.isHost && !p.ready);
+      if (unready) {
+        return { error: 'PLAYERS_NOT_READY' as const, status: 400 as const };
+      }
+
+      room.phase = 'PLAYING';
+      room.currentTurn = 1;
+      room.activePlayerId = room.players[0].id;
+      room.turnDeadlineMs =
+        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
+      for (const p of room.players) {
+        p.remainingMagnets = room.config.magnetsPerPlayer;
+      }
+
+      await Promise.all([
+        deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
+        deps.store.del(roomSimKey(claims.roomId)),
+        deps.store.del(roomOverKey(claims.roomId)),
+      ]);
+      return { snapshot: room };
+    });
+
+    if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    return c.json(result);
+  });
+
+  app.post('/v1/rooms/id/:roomId/place', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId') || claims.role !== 'PLAYER') {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      turn?: number;
+      xFp?: number;
+      yFp?: number;
+      variantId?: 'STANDARD';
+    };
+    const { turn, xFp, yFp, variantId = 'STANDARD' } = body;
+    if (typeof turn !== 'number' || typeof xFp !== 'number' || typeof yFp !== 'number') {
+      return c.json({ error: 'INVALID_PAYLOAD' }, 400);
+    }
+
+    const outcome = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+
+      if (room.phase !== 'PLAYING') return { error: 'MATCH_NOT_ACTIVE' as const, status: 400 as const };
+      if (room.activePlayerId !== claims.sub) return { error: 'NOT_YOUR_TURN' as const, status: 403 as const };
+      if (turn !== room.currentTurn) return { error: 'STALE_TURN' as const, status: 409 as const };
+
+      const check = validatePlacement(room.worldState, { x: xFp, y: yFp }, variantId);
+      if (!check.valid) {
+        return { error: check.reason ?? 'INVALID_PLACEMENT', status: 400 as const };
+      }
+
+      const activeIdx = room.players.findIndex((p) => p.id === claims.sub);
+      const activePlayer = room.players[activeIdx];
+      activePlayer.remainingMagnets -= 1;
+
+      const simResult = placeMagnetAndSimulate(
+        room.worldState,
+        claims.sub,
+        { x: xFp, y: yFp },
+        variantId
+      );
+
+      let pickedUpCount = 0;
+      for (const cluster of simResult.snappedClusters) {
+        pickedUpCount += cluster.length;
+      }
+      activePlayer.remainingMagnets += pickedUpCount;
+
+      const updatedCounts: Record<string, number> = {};
+      for (const p of room.players) {
+        updatedCounts[p.id] = p.remainingMagnets;
+      }
+
+      const simulation: TurnSimulationPayload = {
+        turn: room.currentTurn,
+        placedBy: claims.sub,
+        placement: { xFp, yFp, variantId },
+        settledReason: simResult.settledReason,
+        totalTicks: simResult.totalTicks,
+        keyframes: simResult.keyframes,
+        snappedClusters: simResult.snappedClusters,
+        pickedUpCount,
+        updatedPlayerCounts: updatedCounts,
+      };
+
+      let matchOver: MatchOverPayload | null = null;
+      if (activePlayer.remainingMagnets <= 0) {
+        activePlayer.remainingMagnets = 0;
+        room.phase = 'FINISHED';
+        room.activePlayerId = null;
+        room.turnDeadlineMs = null;
+        matchOver = { winnerId: activePlayer.id, reason: 'EMPTY_HAND' };
+        await deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200);
+      } else {
+        room.currentTurn += 1;
+        const nextPlayer = room.players[(activeIdx + 1) % room.players.length];
+        room.activePlayerId = nextPlayer.id;
+        room.turnDeadlineMs =
+          room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+      }
+
+      await Promise.all([
+        deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
+        deps.store.set(roomSimKey(claims.roomId), JSON.stringify(simulation), 7200),
+        deps.store.del(roomDragKey(claims.roomId)),
+      ]);
+
+      return { snapshot: room, simulation, matchOver };
+    });
+
+    if (!outcome) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in outcome) return c.json({ error: outcome.error }, outcome.status);
+    return c.json(outcome);
+  });
+
+  app.post('/v1/rooms/id/:roomId/drag', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId') || claims.role !== 'PLAYER') {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as {
+      xFp?: number;
+      yFp?: number;
+      active?: boolean;
+    };
+    const payload = {
+      playerId: claims.sub,
+      xFp: body?.xFp ?? 0,
+      yFp: body?.yFp ?? 0,
+      active: Boolean(body?.active),
+      isValid: true,
+    };
+    await deps.store.set(roomDragKey(claims.roomId), JSON.stringify(payload), 4);
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ ok: true });
+  });
+
+  app.post('/v1/rooms/id/:roomId/emote', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as { emoteId?: string };
+    const payload = {
+      id: crypto.randomUUID(),
+      playerId: claims.sub,
+      emoteId: body?.emoteId ?? '👍',
+      ts: Date.now(),
+    };
+    await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 6);
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ ok: true });
+  });
+
+  app.post('/v1/rooms/id/:roomId/rematch', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId') || claims.role !== 'PLAYER') {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const result = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return null;
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+      room.phase = 'PLAYING';
+      room.currentTurn = 1;
+      room.activePlayerId = room.players[0]?.id ?? null;
+      room.turnDeadlineMs =
+        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
+      for (const p of room.players) {
+        p.remainingMagnets = room.config.magnetsPerPlayer;
+      }
+      await Promise.all([
+        deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
+        deps.store.del(roomSimKey(claims.roomId)),
+        deps.store.del(roomOverKey(claims.roomId)),
+      ]);
+      return { snapshot: room };
+    });
+
+    if (!result) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
+    return c.json(result);
+  });
+
+  app.post('/v1/rooms/id/:roomId/leave', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return;
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+      if (room.phase === 'LOBBY') {
+        room.players = room.players.filter((p) => p.id !== claims.sub);
+        if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
+          room.players[0].isHost = true;
+          room.players[0].ready = true;
+        }
+      } else {
+        const p = room.players.find((pl) => pl.id === claims.sub);
+        if (p) p.connected = false;
+      }
+      await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+    });
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ ok: true });
+  });
+}
