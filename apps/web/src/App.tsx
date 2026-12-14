@@ -136,8 +136,13 @@ export const App: React.FC = () => {
     } else {
       setAuthGateMode('GOOGLE_SIGNIN');
     }
-    // Pre-warm Vercel serverless function & Redis/Postgres pools during intro
-    void fetch(`${import.meta.env.VITE_API_URL ?? window.location.origin}/health`).catch(() => {});
+    // Pre-warm Cloudflare Worker / API & Redis/Postgres pools during intro
+    const apiBase =
+      import.meta.env.VITE_API_URL ??
+      (window.location.hostname.endsWith('.pages.dev')
+        ? 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev'
+        : window.location.origin);
+    void fetch(`${apiBase}/health`).catch(() => {});
   }, []);
 
   const handleGoogleCredential = async (credential: string) => {
