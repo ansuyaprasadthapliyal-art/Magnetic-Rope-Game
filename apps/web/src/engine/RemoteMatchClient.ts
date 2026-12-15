@@ -48,6 +48,7 @@ export class RemoteMatchClient {
   private relayWs: WebSocket | null = null;
   private relaySeq = 0;
   private relayAuthenticated = false;
+  private relayPingTimer: number | null = null;
   private lastRelayRttMs: number | null = null;
   private pendingPlaceBody: {
     turn: number;
@@ -85,6 +86,13 @@ export class RemoteMatchClient {
     }
     this.pendingPlaceBody = null;
     this.placeInFlight = false;
+  }
+
+  private stopRelayPing(): void {
+    if (this.relayPingTimer !== null) {
+      window.clearInterval(this.relayPingTimer);
+      this.relayPingTimer = null;
+    }
   }
 
   private fallbackToHttpPlace(body: {
@@ -357,6 +365,8 @@ export class RemoteMatchClient {
   private startHttpPolling(): void {
     if (!this.activeRoomId || !this.activeRoomToken) return;
     this.useHttpTransport = true;
+    this.stopRelayPing();
+    this.relayAuthenticated = false;
     if (this.relayWs) {
       this.relayWs.onclose = null;
       this.relayWs.close();
@@ -402,6 +412,10 @@ export class RemoteMatchClient {
           userId: this.userId ?? 'anon',
           lastSeq: 0,
         });
+        this.stopRelayPing();
+        this.relayPingTimer = window.setInterval(() => {
+          this.sendRelay('PING', { sentAt: Date.now() });
+        }, 2000);
       };
 
       rws.onmessage = (ev) => {
@@ -423,6 +437,7 @@ export class RemoteMatchClient {
           } else if (msg.type === 'WELCOME') {
             this.relayAuthenticated = true;
             this.activeCallbacks?.onConnectionStatus('Live sync connected');
+            this.sendRelay('PING', { sentAt: Date.now() });
           } else if (msg.type === 'PONG') {
             const sentAt = Number(msg.payload?.sentAt);
             if (Number.isFinite(sentAt)) {
@@ -445,6 +460,7 @@ export class RemoteMatchClient {
       };
 
       rws.onclose = () => {
+        this.stopRelayPing();
         this.relayAuthenticated = false;
         if (this.relayWs === rws) {
           this.relayWs = null;
@@ -735,6 +751,8 @@ export class RemoteMatchClient {
 
   disconnect(preserveSavedRoom = false): void {
     this.clearPlaceFallback();
+    this.stopRelayPing();
+    this.relayAuthenticated = false;
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;

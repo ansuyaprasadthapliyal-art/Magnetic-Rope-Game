@@ -30,6 +30,12 @@ interface ArenaCanvasProps {
   activePlayerColor: string;
   activePlayerIndex: number;
   canInteract: boolean;
+  opponentDrag?: {
+    playerId: string;
+    xFp: number;
+    yFp: number;
+    active: boolean;
+  } | null;
   players: Array<{ id: string; name: string; color: string; remainingMagnets: number }>;
   playerColors: Record<string, string>;
   validateCandidate: (xFp: number, yFp: number) => { valid: boolean; reason?: string };
@@ -61,6 +67,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
   });
 
   const pendingDropRef = useRef<{ x: number; y: number; expiresAt: number } | null>(null);
+  const opponentGhostRef = useRef<{
+    x: number;
+    y: number;
+    alpha: number;
+    playerId: string;
+  } | null>(null);
   const tensionHapticFiredRef = useRef(false);
   const drawPathRef = useRef<Array<{ x: number; y: number }>>([]);
   const isDrawingRopeRef = useRef(false);
@@ -99,6 +111,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         activePlayerColor,
         activePlayerIndex,
         canInteract,
+        opponentDrag,
         players,
         playerColors,
         validateCandidate,
@@ -277,6 +290,48 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         });
       }
 
+      // 6b. Smooth opponent drag ghost (network frame -> eased local render)
+      if (opponentDrag?.active) {
+        const targetX = fromFp(opponentDrag.xFp);
+        const targetY = fromFp(opponentDrag.yFp);
+        const current = opponentGhostRef.current;
+        opponentGhostRef.current = {
+          x: current ? current.x + (targetX - current.x) * 0.35 : targetX,
+          y: current ? current.y + (targetY - current.y) * 0.35 : targetY,
+          alpha: Math.min(1, (current?.alpha ?? 0) + 0.2),
+          playerId: opponentDrag.playerId,
+        };
+      } else if (opponentGhostRef.current) {
+        opponentGhostRef.current.alpha -= 0.08;
+        if (opponentGhostRef.current.alpha <= 0) opponentGhostRef.current = null;
+      }
+
+      const ghost = opponentGhostRef.current;
+      if (ghost && ghost.alpha > 0) {
+        const ghostColor = playerColors[ghost.playerId] ?? '#c89b54';
+        const ghostRadius = fromFp(MAGNET_PROFILES.STANDARD.radiusFp);
+        ctx.save();
+        ctx.globalAlpha = ghost.alpha * 0.9;
+        ctx.beginPath();
+        ctx.arc(ghost.x, ghost.y * TABLE_Y_SCALE, ghostRadius + 5, 0, Math.PI * 2);
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = ghostColor;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawHematiteMagnet(ctx, {
+          x: ghost.x,
+          y: ghost.y * TABLE_Y_SCALE,
+          radius: ghostRadius,
+          shape: getShapeForMagnet(world.nextMagnetId + 1),
+          stoneIndex: world.nextMagnetId + 1,
+          zHeight: 14,
+          playerColor: ghostColor,
+          alpha: ghost.alpha * 0.5,
+        });
+        ctx.restore();
+      }
+
       // 7. Draw Snapped Fly-Back Stones + "+N SNAPPED!" Floating Badge
       const collectionFrame = juiceAnimator.sampleSnapCollection(
         now,
@@ -326,10 +381,26 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
 
       // Draw pending optimistic drop so magnet stays visibly fixed on release
       if (pendingDropRef.current && !isDragging) {
+        const pendingRadius = fromFp(MAGNET_PROFILES.STANDARD.radiusFp);
+        const pulse = 0.5 + 0.5 * Math.sin(now * 0.012);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(
+          pendingDropRef.current.x,
+          pendingDropRef.current.y * TABLE_Y_SCALE,
+          pendingRadius + 5 + pulse * 2,
+          0,
+          Math.PI * 2
+        );
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(250, 204, 21, ${0.32 + pulse * 0.38})`;
+        ctx.stroke();
+        ctx.restore();
+
         drawHematiteMagnet(ctx, {
           x: pendingDropRef.current.x,
           y: pendingDropRef.current.y * TABLE_Y_SCALE,
-          radius: fromFp(MAGNET_PROFILES.STANDARD.radiusFp),
+          radius: pendingRadius,
           shape: getShapeForMagnet(world.nextMagnetId),
           stoneIndex: world.nextMagnetId,
           zHeight: 0,

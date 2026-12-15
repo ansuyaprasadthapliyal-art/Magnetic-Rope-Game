@@ -111,6 +111,13 @@ export const App: React.FC = () => {
 
   const [remoteSnap, setRemoteSnap] = useState<RoomSnapshotPayload | null>(null);
   const [remoteWinnerId, setRemoteWinnerId] = useState<string | null>(null);
+  const [remoteDrag, setRemoteDrag] = useState<{
+    playerId: string;
+    xFp: number;
+    yFp: number;
+    active: boolean;
+  } | null>(null);
+  const [relayRttMs, setRelayRttMs] = useState<number | null>(null);
   const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
   const [joinInput, setJoinInput] = useState('');
 
@@ -144,6 +151,17 @@ export const App: React.FC = () => {
     // Pre-warm Cloudflare Worker / API & Redis/Postgres pools during intro
     void fetch(`${getDefaultApiBase()}/health`).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (inMatchMode !== 'ONLINE') {
+      setRelayRttMs(null);
+      return;
+    }
+    const readRtt = () => setRelayRttMs(remoteClientRef.current?.getRelayRttMs() ?? null);
+    readRtt();
+    const timer = window.setInterval(readRtt, 1000);
+    return () => window.clearInterval(timer);
+  }, [inMatchMode]);
 
   const handleGoogleCredential = async (credential: string) => {
     setAuthBusy(true);
@@ -210,6 +228,7 @@ export const App: React.FC = () => {
       interpolatorRef.current = new KeyframeInterpolator();
       juiceRef.current.reset();
       setRemoteWinnerId(null);
+      setRemoteDrag(null);
       setShowPauseModal(false);
 
       remoteClientRef.current!.connectWebSocket(
@@ -299,6 +318,8 @@ export const App: React.FC = () => {
           if (sim.pickedUpCount > 0) {
             setLastSnapKeyframes(sim.keyframes);
             setStatusBanner(`SNAP! ${sim.pickedUpCount} magnets collected!`);
+          } else if (sim.placedBy === remoteClientRef.current?.userId) {
+            setStatusBanner('Move confirmed.');
           }
           forceUpdate();
         },
@@ -314,7 +335,7 @@ export const App: React.FC = () => {
               : prev
           );
         },
-        onOpponentDrag: () => {},
+        onOpponentDrag: (drag) => setRemoteDrag(drag.active ? drag : null),
         onMatchOver: (over) => {
           setRemoteWinnerId(over.winnerId);
           soundEngine.playVictory();
@@ -955,6 +976,7 @@ export const App: React.FC = () => {
           timerSec={onlineTimerSec}
           statusBanner={statusBanner}
           footerLabel={`Online — ${remoteSnap.config.ropeSize} Arena — Classic Rules`}
+          latencyMs={relayRttMs}
           canSlowMo={false}
           onSlowMo={() => {}}
           onPause={() => setShowPauseModal(true)}
@@ -970,14 +992,16 @@ export const App: React.FC = () => {
           activePlayerColor={activeOnlinePlayer?.color ?? '#c89b54'}
           activePlayerIndex={activeIdx}
           canInteract={Boolean(isMyTurn)}
+          opponentDrag={remoteDrag}
           players={remoteSnap.players}
           playerColors={playerColors}
           validateCandidate={(xFp, yFp) =>
             validatePlacement(remoteSnap.worldState, { x: xFp, y: yFp })
           }
-          onPlaceMagnet={(xFp, yFp) =>
-            remoteClientRef.current?.sendPlaceMagnet(remoteSnap.currentTurn, xFp, yFp)
-          }
+          onPlaceMagnet={(xFp, yFp) => {
+            setStatusBanner('Placing magnet — syncing...');
+            remoteClientRef.current?.sendPlaceMagnet(remoteSnap.currentTurn, xFp, yFp);
+          }}
           onDragPreview={(xFp, yFp, active) =>
             remoteClientRef.current?.sendDragPreview(remoteSnap.currentTurn, xFp, yFp, active)
           }

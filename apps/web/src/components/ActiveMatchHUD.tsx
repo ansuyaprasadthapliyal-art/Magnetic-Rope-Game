@@ -9,6 +9,7 @@ interface ActiveMatchHUDProps {
   timerSec?: number | null;
   statusBanner: string | null;
   footerLabel: string;
+  latencyMs?: number | null;
   canSlowMo: boolean;
   onSlowMo: () => void;
   onPause: () => void;
@@ -29,6 +30,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   timerSec,
   statusBanner,
   footerLabel,
+  latencyMs,
   canSlowMo,
   onSlowMo,
   onPause,
@@ -241,7 +243,14 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
                     padding: '4px 12px',
                     fontSize: '0.76rem',
                     fontWeight: 700,
-                    color: statusBanner.startsWith('SNAP') ? '#facc15' : '#f7efe2',
+                    color: statusBanner.startsWith('Rejected')
+                      ? '#ffd6cf'
+                      : statusBanner.startsWith('SNAP')
+                        ? '#facc15'
+                        : '#f7efe2',
+                    background: statusBanner.startsWith('Rejected')
+                      ? 'rgba(126, 31, 18, 0.92)'
+                      : undefined,
                   }}
                 >
                   {statusBanner}
@@ -281,6 +290,40 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
           {muted ? '🔇' : '🔊'}
         </button>
       </div>
+
+      {latencyMs !== undefined && (
+        <div
+          style={{
+            position: 'absolute',
+            right: '12px',
+            bottom: 'max(10px, env(safe-area-inset-bottom, 10px))',
+            zIndex: 16,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '3px 8px',
+            borderRadius: '999px',
+            background: 'rgba(18, 28, 16, 0.58)',
+            border: '1px solid rgba(247, 239, 226, 0.18)',
+            color: '#f7efe2',
+            fontSize: '0.68rem',
+            fontWeight: 700,
+            letterSpacing: '0.02em',
+            pointerEvents: 'none',
+          }}
+        >
+          <span
+            style={{
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              background: latencyMs === null ? '#d4a64e' : '#4ade80',
+              boxShadow: '0 0 6px rgba(74, 222, 128, 0.65)',
+            }}
+          />
+          {latencyMs === null ? 'LIVE' : `${latencyMs} ms`}
+        </div>
+      )}
 
       {/* Subtle Bottom Match Rule Footer (Mockup 2) */}
       <div
