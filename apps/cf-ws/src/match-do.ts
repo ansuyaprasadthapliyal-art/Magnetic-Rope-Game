@@ -19,6 +19,7 @@ const FALLBACK_WS_ORIGIN = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.worke
 const DRAG_MIN_INTERVAL_MS = 40;
 const EMOTE_MIN_INTERVAL_MS = 800;
 const ROOM_CACHE_MS = 5000;
+const MAX_RESUME_FRAMES = 80;
 const ROOM_SIM_KEY_PREFIX = 'room:sim:';
 const ROOM_DRAG_KEY_PREFIX = 'room:drag:';
 const ROOM_OVER_KEY_PREFIX = 'room:over:';
@@ -62,6 +63,7 @@ type SocketRole = 'PLAYER' | 'SPECTATOR' | 'ANON';
 
 interface SessionAttachment {
   roomId: string;
+  sessionId?: string;
   userId: string;
   username?: string;
   role: SocketRole;
@@ -86,6 +88,18 @@ interface CfRegion {
   region?: string;
   city?: string;
   continent?: string;
+}
+
+interface RelayFrame {
+  seq: number;
+  type: string;
+  payload: unknown;
+}
+
+interface ResumeState {
+  userId: string;
+  lastSeq: number;
+  lastSeen: number;
 }
 
 function toFixedPoint(value: unknown): number {
@@ -122,6 +136,8 @@ export class MatchDO extends DurableObject<Env> {
   private stateLoaded = false;
   private cachedRoom: RoomSnapshotPayload | null = null;
   private roomLoadedAt = 0;
+  private frameLog: RelayFrame[] = [];
+  private resumeState = new Map<string, ResumeState>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -236,6 +252,11 @@ export class MatchDO extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    const session = this.getSession(ws);
+    if (session?.sessionId) {
+      const prior = this.resumeState.get(session.sessionId);
+      if (prior) prior.lastSeq = Math.max(prior.lastSeq, this.seq);
+    }
     this.sessions.delete(ws);
     try {
       ws.close(code, reason);
@@ -329,32 +350,64 @@ export class MatchDO extends DurableObject<Env> {
       return;
     }
 
+    const requestedSessionId =
+      typeof msg.payload?.sessionId === 'string' && msg.payload.sessionId.length > 0
+        ? msg.payload.sessionId.slice(0, 96)
+        : `room-${claims.sub}`;
+    const prior = this.resumeState.get(requestedSessionId);
+    const canResume = prior?.userId === claims.sub;
+    const claimedSeq = Number(msg.payload?.lastSeq);
+    const requestedSeq = Number.isFinite(claimedSeq)
+      ? Math.max(0, Math.floor(claimedSeq))
+      : 0;
+    const resumeFromSeq = Math.min(
+      requestedSeq,
+      canResume && prior ? prior.lastSeq : this.seq,
+      this.seq
+    );
+
     const updated: SessionAttachment = {
       ...session,
+      sessionId: requestedSessionId,
       userId: claims.sub,
       username: claims.username,
       role: claims.role,
       authenticated: true,
       legacy: false,
-      lastSeq: Math.max(session.lastSeq, Number(msg.payload?.lastSeq) || 0),
+      lastSeq: Math.max(session.lastSeq, resumeFromSeq),
     };
 
     ws.serializeAttachment(updated);
     this.sessions.set(ws, updated);
+    this.resumeState.set(requestedSessionId, {
+      userId: claims.sub,
+      lastSeq: this.seq,
+      lastSeen: Date.now(),
+    });
 
     const snapshot = await this.getRoomSnapshot();
     const clientSentAt =
       typeof msg.payload?.sentAt === 'number' ? msg.payload.sentAt : msg.ts ?? Date.now();
-    this.send(ws, 'WELCOME', {
-      roomId: this.roomId,
-      userId: claims.sub,
-      role: claims.role,
-      region: updated.region,
-      sentAt: clientSentAt,
-      serverNow: Date.now(),
-      seq: this.seq,
-      snapshot,
-    });
+    this.send(
+      ws,
+      'WELCOME',
+      {
+        roomId: this.roomId,
+        userId: claims.sub,
+        role: claims.role,
+        region: updated.region,
+        sentAt: clientSentAt,
+        serverNow: Date.now(),
+        seq: this.seq,
+        sessionId: requestedSessionId,
+        resumed: canResume && resumeFromSeq > 0,
+        resumeFromSeq,
+        snapshot,
+      },
+      this.seq
+    );
+
+    await this.sendResume(ws, requestedSessionId, resumeFromSeq, snapshot);
   }
 
   private async handleDrag(
@@ -431,7 +484,8 @@ export class MatchDO extends DurableObject<Env> {
         sentAt: payload.sentAt ?? msg.ts ?? now,
         serverTs: now,
       },
-      ws
+      ws,
+      seq
     );
   }
 
@@ -451,7 +505,8 @@ export class MatchDO extends DurableObject<Env> {
     this.broadcast(
       'SYNC_WAKEUP',
       { seq, serverTs: Date.now(), reason: 'SNAPSHOT_AVAILABLE' },
-      ws
+      ws,
+      seq
     );
   }
 
@@ -595,7 +650,8 @@ export class MatchDO extends DurableObject<Env> {
         seq,
         serverTs: Date.now(),
       },
-      undefined
+      undefined,
+      seq
     );
   }
 
@@ -624,7 +680,8 @@ export class MatchDO extends DurableObject<Env> {
         seq,
         serverTs: now,
       },
-      ws
+      ws,
+      seq
     );
   }
 
@@ -639,27 +696,76 @@ export class MatchDO extends DurableObject<Env> {
           payload,
         })
       );
+      if (seq !== undefined) {
+        const session = this.getSession(ws);
+        if (session?.sessionId) {
+          const prior = this.resumeState.get(session.sessionId);
+          if (prior) prior.lastSeq = Math.max(prior.lastSeq, seq);
+        }
+      }
     } catch {
       // Peer is closing.
     }
+  }
+
+  private async sendResume(
+    ws: WebSocket,
+    sessionId: string,
+    fromSeq: number,
+    snapshot: RoomSnapshotPayload | null
+  ): Promise<void> {
+    const firstLogSeq = this.frameLog[0]?.seq ?? this.seq;
+    const canReplay = this.frameLog.length === 0 ? fromSeq >= this.seq : fromSeq >= firstLogSeq - 1;
+    if (canReplay) {
+      const frames = this.frameLog.filter((frame) => frame.seq > fromSeq);
+      this.send(
+        ws,
+        'RESUME_DELTA',
+        {
+          sessionId,
+          fromSeq,
+          latestSeq: this.seq,
+          frames,
+          serverTs: Date.now(),
+        },
+        this.seq
+      );
+      return;
+    }
+
+    this.send(
+      ws,
+      'RESUME_SNAPSHOT',
+      {
+        sessionId,
+        fromSeq,
+        latestSeq: this.seq,
+        snapshot,
+        serverTs: Date.now(),
+      },
+      this.seq
+    );
   }
 
   private reject(ws: WebSocket, reason: string): void {
     this.send(ws, 'ACTION_REJECTED', { reason });
   }
 
-  private broadcast(type: string, payload: unknown, exclude?: WebSocket): void {
+  private broadcast(type: string, payload: unknown, exclude?: WebSocket, seq?: number): void {
+    if (seq !== undefined) {
+      this.frameLog.push({ seq, type, payload });
+      if (this.frameLog.length > MAX_RESUME_FRAMES) {
+        this.frameLog.splice(0, this.frameLog.length - MAX_RESUME_FRAMES);
+      }
+    }
+
     const sockets = this.roomId
       ? this.ctx.getWebSockets(this.roomId)
       : this.ctx.getWebSockets();
 
     for (const peer of sockets) {
       if (peer === exclude || peer.readyState !== WebSocket.OPEN) continue;
-      try {
-        peer.send(JSON.stringify({ type, ts: Date.now(), payload }));
-      } catch {
-        // Ignore closing peers.
-      }
+      this.send(peer, type, payload, seq);
     }
   }
 }

@@ -50,6 +50,12 @@ export class RemoteMatchClient {
   private relayAuthenticated = false;
   private relayPingTimer: number | null = null;
   private lastRelayRttMs: number | null = null;
+  private lastRelayPongAt = 0;
+  private relaySessionId: string | null = null;
+  private lastRelaySeq = 0;
+  private relayReconnectTimer: number | null = null;
+  private relayReconnectAttempt = 0;
+  private relayShouldReconnect = false;
   private serverClockOffsetMs: number | null = null;
   private pendingPlaceBody: {
     turn: number;
@@ -107,6 +113,91 @@ export class RemoteMatchClient {
     if (this.relayPingTimer !== null) {
       window.clearInterval(this.relayPingTimer);
       this.relayPingTimer = null;
+    }
+  }
+
+  private stopRelayReconnect(): void {
+    if (this.relayReconnectTimer !== null) {
+      window.clearTimeout(this.relayReconnectTimer);
+      this.relayReconnectTimer = null;
+    }
+  }
+
+  private getRelaySessionId(roomId: string): string {
+    if (this.relaySessionId) return this.relaySessionId;
+    try {
+      const key = `mrg_relay_session:${roomId}`;
+      const existing = sessionStorage.getItem(key);
+      if (existing) {
+        this.relaySessionId = existing;
+        return existing;
+      }
+      const id =
+        typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      sessionStorage.setItem(key, id);
+      this.relaySessionId = id;
+      return id;
+    } catch {
+      this.relaySessionId =
+        this.relaySessionId ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      return this.relaySessionId;
+    }
+  }
+
+  private relaySeqKey(roomId: string): string {
+    return `mrg_relay_seq:${roomId}`;
+  }
+
+  private loadRelaySeq(roomId: string): number {
+    try {
+      const raw = sessionStorage.getItem(this.relaySeqKey(roomId));
+      const value = Number(raw);
+      return raw && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private saveRelaySeq(): void {
+    if (!this.activeRoomId) return;
+    try {
+      sessionStorage.setItem(
+        this.relaySeqKey(this.activeRoomId),
+        String(this.lastRelaySeq)
+      );
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  private scheduleRelayReconnect(): void {
+    if (!this.relayShouldReconnect || !this.activeRoomId || !this.activeRoomToken) return;
+    if (this.relayReconnectTimer !== null) return;
+
+    const backoffMs = [500, 1000, 2000, 4000, 8000][
+      Math.min(this.relayReconnectAttempt, 4)
+    ];
+    const delay = backoffMs + Math.random() * 250;
+    this.activeCallbacks?.onConnectionStatus(
+      `Reconnecting in ${(delay / 1000).toFixed(1)}s...`
+    );
+    this.relayReconnectTimer = window.setTimeout(() => {
+      this.relayReconnectTimer = null;
+      this.relayReconnectAttempt += 1;
+      this.connectRelayWs();
+    }, delay);
+  }
+
+  private handleNetworkWakeup(): void {
+    void this.pollRoomState();
+    if (
+      this.lastPhaseSeen === 'PLAYING' &&
+      this.relayShouldReconnect &&
+      !this.relayWs
+    ) {
+      this.scheduleRelayReconnect();
     }
   }
 
@@ -308,6 +399,9 @@ export class RemoteMatchClient {
     this.activeRoomId = initialInfo?.roomId ?? this.decodeRoomIdFromToken(roomToken);
     this.activeCallbacks = cb;
     this.lastSimTurn = 0;
+    this.lastRelaySeq = this.activeRoomId ? this.loadRelaySeq(this.activeRoomId) : 0;
+    this.relayReconnectAttempt = 0;
+    this.relaySessionId = null;
     this.lastTurnSeen = 0;
     this.lastPhaseSeen = null;
     this.matchOverEmitted = false;
@@ -381,6 +475,8 @@ export class RemoteMatchClient {
     if (!this.activeRoomId || !this.activeRoomToken) return;
     this.useHttpTransport = true;
     this.stopRelayPing();
+    this.stopRelayReconnect();
+    this.relayShouldReconnect = false;
     this.relayAuthenticated = false;
     this.serverClockOffsetMs = null;
     if (this.relayWs) {
@@ -393,13 +489,9 @@ export class RemoteMatchClient {
       this.ws.close();
       this.ws = null;
     }
-    this.onlineListener = () => {
-      void this.pollRoomState();
-    };
+    this.onlineListener = () => this.handleNetworkWakeup();
     this.visibilityListener = () => {
-      if (document.visibilityState === 'visible') {
-        void this.pollRoomState();
-      }
+      if (document.visibilityState === 'visible') this.handleNetworkWakeup();
     };
     window.addEventListener('online', this.onlineListener);
     document.addEventListener('visibilitychange', this.visibilityListener);
@@ -421,62 +513,37 @@ export class RemoteMatchClient {
       this.relayWs = rws;
       this.relaySeq = 0;
       this.relayAuthenticated = false;
+      this.relayShouldReconnect = true;
+      this.lastRelayPongAt = Date.now();
+      this.relaySessionId = this.getRelaySessionId(this.activeRoomId);
 
       rws.onopen = () => {
-        // The DO rejects state-changing frames until this signed token is
-        // verified. Keeping it out of the URL avoids token leakage in logs.
-        this.sendRelay('ROOM_AUTH', {
+        // HELLO is the resume-aware successor to ROOM_AUTH. The DO still
+        // accepts ROOM_AUTH from older clients. Keeping the token out of the
+        // URL avoids leaking it through proxy logs.
+        this.sendRelay('HELLO', {
           roomToken: this.activeRoomToken,
           userId: this.userId ?? 'anon',
-          lastSeq: 0,
+          sessionId: this.relaySessionId,
+          lastSeq: this.lastRelaySeq,
         });
         this.stopRelayPing();
         this.relayPingTimer = window.setInterval(() => {
+          if (
+            this.lastRelayPongAt > 0 &&
+            Date.now() - this.lastRelayPongAt > 12000 &&
+            this.relayWs?.readyState === WebSocket.OPEN
+          ) {
+            this.relayWs.close();
+            return;
+          }
           this.sendRelay('PING', { sentAt: Date.now() });
         }, 2000);
       };
 
       rws.onmessage = (ev) => {
         try {
-          const msg = JSON.parse(ev.data as string) as WsEnvelope<any>;
-          if (msg.type === 'SYNC_STATE' && msg.payload) {
-            this.applyPolledState(msg.payload);
-          } else if (msg.type === 'SYNC_WAKEUP') {
-            void this.pollRoomState();
-          } else if (msg.type === 'DRAG_PREVIEW' && msg.payload?.playerId !== this.userId) {
-            this.activeCallbacks?.onOpponentDrag(msg.payload);
-          } else if (msg.type === 'MATCH_UPDATE' && msg.payload?.snapshot) {
-            this.clearPlaceFallback();
-            this.applyPolledState({
-              snapshot: msg.payload.snapshot,
-              lastSimulation: msg.payload.simulation ?? null,
-              matchOver: msg.payload.matchOver ?? null,
-            });
-          } else if (msg.type === 'WELCOME') {
-            this.relayAuthenticated = true;
-            this.updateServerClock(
-              Number(msg.payload?.sentAt ?? msg.ts),
-              Number(msg.payload?.serverNow ?? msg.ts)
-            );
-            this.activeCallbacks?.onConnectionStatus('Live sync connected');
-            this.sendRelay('PING', { sentAt: Date.now() });
-          } else if (msg.type === 'PONG') {
-            const sentAt = Number(msg.payload?.sentAt);
-            if (Number.isFinite(sentAt)) {
-              this.lastRelayRttMs = Math.max(0, Date.now() - sentAt);
-              this.updateServerClock(sentAt, Number(msg.payload?.serverTs ?? msg.ts));
-            }
-          } else if (msg.type === 'ACTION_REJECTED') {
-            const reason = String(msg.payload?.reason ?? 'ACTION_REJECTED');
-            if (this.pendingPlaceBody) {
-              // The DO rejected the WS input before writing state. REST is
-              // still authoritative for compatibility, so retry there.
-              const body = this.pendingPlaceBody;
-              this.fallbackToHttpPlace(body);
-              return;
-            }
-            this.activeCallbacks?.onActionRejected(reason);
-          }
+          this.handleRelayMessage(JSON.parse(ev.data as string) as WsEnvelope<any>);
         } catch {
           // Ignore malformed relay frames
         }
@@ -485,16 +552,112 @@ export class RemoteMatchClient {
       rws.onclose = () => {
         this.stopRelayPing();
         this.relayAuthenticated = false;
+        this.lastRelayPongAt = 0;
         if (this.relayWs === rws) {
           this.relayWs = null;
           if (this.pendingPlaceBody) {
             const body = this.pendingPlaceBody;
             this.fallbackToHttpPlace(body);
           }
+          if (
+            this.relayShouldReconnect &&
+            this.lastPhaseSeen === 'PLAYING' &&
+            this.activeRoomId &&
+            this.activeRoomToken
+          ) {
+            this.scheduleRelayReconnect();
+          }
         }
       };
     } catch {
       // Fallback to 204 delta polling seamlessly
+    }
+  }
+
+  private handleRelayMessage(msg: WsEnvelope<any>): void {
+    const serverSeq = Number(msg.seq);
+    if (Number.isFinite(serverSeq) && serverSeq > this.lastRelaySeq) {
+      this.lastRelaySeq = serverSeq;
+      this.saveRelaySeq();
+    }
+
+    switch (msg.type) {
+      case 'SYNC_STATE':
+        if (msg.payload) this.applyPolledState(msg.payload);
+        return;
+      case 'SYNC_WAKEUP':
+        void this.pollRoomState();
+        return;
+      case 'DRAG_PREVIEW':
+        if (msg.payload?.playerId !== this.userId) {
+          this.activeCallbacks?.onOpponentDrag(msg.payload);
+        }
+        return;
+      case 'MATCH_UPDATE':
+        if (msg.payload?.snapshot) {
+          this.clearPlaceFallback();
+          this.applyPolledState({
+            snapshot: msg.payload.snapshot,
+            lastSimulation: msg.payload.simulation ?? null,
+            matchOver: msg.payload.matchOver ?? null,
+          });
+        }
+        return;
+      case 'RESUME_DELTA': {
+        const frames = Array.isArray(msg.payload?.frames) ? msg.payload.frames : [];
+        for (const frame of frames) {
+          this.handleRelayMessage(frame as WsEnvelope<any>);
+        }
+        this.activeCallbacks?.onConnectionStatus('Session resumed');
+        return;
+      }
+      case 'RESUME_SNAPSHOT':
+        if (msg.payload?.snapshot) {
+          this.applyPolledState({ snapshot: msg.payload.snapshot });
+        }
+        this.activeCallbacks?.onConnectionStatus('Session restored');
+        return;
+      case 'WELCOME':
+        this.relayAuthenticated = true;
+        this.relayReconnectAttempt = 0;
+        this.lastRelayPongAt = Date.now();
+        this.stopRelayReconnect();
+        this.updateServerClock(
+          Number(msg.payload?.sentAt ?? msg.ts),
+          Number(msg.payload?.serverNow ?? msg.ts)
+        );
+        this.activeCallbacks?.onConnectionStatus(
+          msg.payload?.resumed ? 'Session resumed' : 'Live sync connected'
+        );
+        this.sendRelay('PING', { sentAt: Date.now() });
+        return;
+      case 'PONG': {
+        const sentAt = Number(msg.payload?.sentAt);
+        if (Number.isFinite(sentAt)) {
+          this.lastRelayRttMs = Math.max(0, Date.now() - sentAt);
+          this.lastRelayPongAt = Date.now();
+          this.updateServerClock(sentAt, Number(msg.payload?.serverTs ?? msg.ts));
+        }
+        return;
+      }
+      case 'ACTION_REJECTED': {
+        const reason = String(msg.payload?.reason ?? 'ACTION_REJECTED');
+        if (reason === 'INVALID_ROOM_TOKEN' || reason === 'INVALID_ROOM_ROLE') {
+          this.relayShouldReconnect = false;
+          this.stopRelayReconnect();
+        }
+        if (this.pendingPlaceBody) {
+          // The DO rejected the WS input before writing state. REST is
+          // still authoritative for compatibility, so retry there.
+          const body = this.pendingPlaceBody;
+          this.fallbackToHttpPlace(body);
+          return;
+        }
+        this.activeCallbacks?.onActionRejected(reason);
+        return;
+      }
+      default:
+        return;
     }
   }
 
@@ -613,10 +776,17 @@ export class RemoteMatchClient {
       this.matchOverEmitted = false;
     }
 
+    if (snap.phase === 'FINISHED') {
+      this.relayShouldReconnect = false;
+      this.stopRelayReconnect();
+      return;
+    }
+
     if (
       snap.phase === 'PLAYING' &&
       this.useHttpTransport &&
       !this.relayWs &&
+      this.relayReconnectTimer === null &&
       this.activeRoomId &&
       this.activeRoomToken
     ) {
@@ -785,7 +955,10 @@ export class RemoteMatchClient {
   disconnect(preserveSavedRoom = false): void {
     this.clearPlaceFallback();
     this.stopRelayPing();
+    this.stopRelayReconnect();
+    this.relayShouldReconnect = false;
     this.relayAuthenticated = false;
+    this.relaySessionId = null;
     this.serverClockOffsetMs = null;
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
