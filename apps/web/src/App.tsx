@@ -49,6 +49,17 @@ import {
   SoloScreen,
 } from './screens/TabScreens';
 
+const CF_WORKER_URL = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
+
+function getDefaultApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  const hostname = window.location.hostname;
+  if (hostname.endsWith('.pages.dev')) return CF_WORKER_URL;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') return 'http://localhost:3001';
+  return window.location.origin;
+}
+
 export const App: React.FC = () => {
   const modality = useInputModality();
   const [showIntro, setShowIntro] = useState(true);
@@ -116,13 +127,7 @@ export const App: React.FC = () => {
   const mmPollRef = useRef<number | null>(null);
 
   if (!remoteClientRef.current) {
-    const defaultApiBase =
-      window.location.hostname.endsWith('.pages.dev')
-        ? 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev'
-        : window.location.origin;
-    remoteClientRef.current = new RemoteMatchClient(
-      import.meta.env.VITE_API_URL ?? defaultApiBase
-    );
+    remoteClientRef.current = new RemoteMatchClient(getDefaultApiBase());
   }
 
   useEffect(() => {
@@ -137,12 +142,7 @@ export const App: React.FC = () => {
       setAuthGateMode('GOOGLE_SIGNIN');
     }
     // Pre-warm Cloudflare Worker / API & Redis/Postgres pools during intro
-    const apiBase =
-      import.meta.env.VITE_API_URL ??
-      (window.location.hostname.endsWith('.pages.dev')
-        ? 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev'
-        : window.location.origin);
-    void fetch(`${apiBase}/health`).catch(() => {});
+    void fetch(`${getDefaultApiBase()}/health`).catch(() => {});
   }, []);
 
   const handleGoogleCredential = async (credential: string) => {
@@ -711,6 +711,41 @@ export const App: React.FC = () => {
     setMuted(!muted);
   };
 
+  const recordMatchProgress = useCallback(
+    (opts: { won: boolean; online: boolean; zeroSnap: boolean }) => {
+      updateProgression((prev) => {
+        const xpGain = opts.won ? 120 : 40;
+        const goldGain = opts.won ? 150 : 50;
+        const diamondGain = opts.won ? 10 : 0;
+        const next = applyXpAndRewards(
+          {
+            ...prev,
+            gamesPlayed: prev.gamesPlayed + 1,
+            gamesWon: prev.gamesWon + (opts.won ? 1 : 0),
+            zeroSnapWins: prev.zeroSnapWins + (opts.won && opts.zeroSnap ? 1 : 0),
+            onlineWins: prev.onlineWins + (opts.won && opts.online ? 1 : 0),
+            dailyChallengeProgress: Math.min(
+              prev.dailyChallengeTarget,
+              prev.dailyChallengeProgress + 1
+            ),
+            dailyTasks: prev.dailyTasks.map((t) => {
+              let inc = 0;
+              if (t.metric === 'GAMES_PLAYED') inc = 1;
+              else if (t.metric === 'GAMES_WON' && opts.won) inc = 1;
+              else if (t.metric === 'ZERO_SNAP_WIN' && opts.won && opts.zeroSnap) inc = 1;
+              else if (t.metric === 'ONLINE_GAMES' && opts.online) inc = 1;
+              return { ...t, progress: Math.min(t.target, t.progress + inc) };
+            }),
+          },
+          { xp: xpGain, gold: goldGain, diamonds: diamondGain }
+        );
+        return next;
+      });
+    },
+    [updateProgression]
+  );
+  recordMatchProgressRef.current = recordMatchProgress;
+
   // =========================================================================
   // ACTIVE MATCH VIEW (85%+ Sunlit Table, Zero Bottom Nav Bar — Mockup 2)
   // =========================================================================
@@ -1042,41 +1077,6 @@ export const App: React.FC = () => {
   const dailyBadgeCount =
     (progression.loginClaimedToday ? 0 : 1) +
     progression.dailyTasks.filter((t) => t.progress >= t.target && !t.claimed).length;
-
-  const recordMatchProgress = useCallback(
-    (opts: { won: boolean; online: boolean; zeroSnap: boolean }) => {
-      updateProgression((prev) => {
-        const xpGain = opts.won ? 120 : 40;
-        const goldGain = opts.won ? 150 : 50;
-        const diamondGain = opts.won ? 10 : 0;
-        const next = applyXpAndRewards(
-          {
-            ...prev,
-            gamesPlayed: prev.gamesPlayed + 1,
-            gamesWon: prev.gamesWon + (opts.won ? 1 : 0),
-            zeroSnapWins: prev.zeroSnapWins + (opts.won && opts.zeroSnap ? 1 : 0),
-            onlineWins: prev.onlineWins + (opts.won && opts.online ? 1 : 0),
-            dailyChallengeProgress: Math.min(
-              prev.dailyChallengeTarget,
-              prev.dailyChallengeProgress + 1
-            ),
-            dailyTasks: prev.dailyTasks.map((t) => {
-              let inc = 0;
-              if (t.metric === 'GAMES_PLAYED') inc = 1;
-              else if (t.metric === 'GAMES_WON' && opts.won) inc = 1;
-              else if (t.metric === 'ZERO_SNAP_WIN' && opts.won && opts.zeroSnap) inc = 1;
-              else if (t.metric === 'ONLINE_GAMES' && opts.online) inc = 1;
-              return { ...t, progress: Math.min(t.target, t.progress + inc) };
-            }),
-          },
-          { xp: xpGain, gold: goldGain, diamonds: diamondGain }
-        );
-        return next;
-      });
-    },
-    [updateProgression]
-  );
-  recordMatchProgressRef.current = recordMatchProgress;
 
   // =========================================================================
   // MENU HUB SHELL (5-Tab Bottom Bar on Mobile / Left Rail on Desktop)

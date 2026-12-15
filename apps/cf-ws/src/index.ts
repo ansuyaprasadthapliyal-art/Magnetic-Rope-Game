@@ -1,4 +1,3 @@
-import { DurableObject } from 'cloudflare:workers';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Env } from './env.js';
@@ -8,52 +7,9 @@ import { registerWorkerMatchmakingRoutes } from './routes/matchmaking.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
 import { registerWorkerRoomRoutes } from './routes/rooms.js';
 
-/**
- * Hibernatable WebSocket Room Relay Durable Object.
- * Routes each roomId to a dedicated edge instance for ~20-45ms push sync
- * and zero-DB ephemeral 20Hz opponent drag-preview streaming.
- */
-export class RoomRelayDO extends DurableObject<Env> {
-  async fetch(request: Request): Promise<Response> {
-    if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response('Expected WebSocket upgrade', { status: 426 });
-    }
-
-    const url = new URL(request.url);
-    const userId = url.searchParams.get('userId') ?? 'anon';
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair);
-
-    this.ctx.acceptWebSocket(server, [userId]);
-
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-    });
-  }
-
-  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== 'string') return;
-    const sockets = this.ctx.getWebSockets();
-    for (const peer of sockets) {
-      if (peer !== ws && peer.readyState === WebSocket.OPEN) {
-        try {
-          peer.send(message);
-        } catch {
-          // Ignore closing peer sockets
-        }
-      }
-    }
-  }
-
-  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-    try {
-      ws.close(code, reason);
-    } catch {
-      // Already closed
-    }
-  }
-}
+// The deployment binding is still named ROOM_RELAY, so exporting MatchDO
+// under the old class name avoids a Durable Object migration in production.
+export { MatchDO, MatchDO as RoomRelayDO } from './match-do.js';
 
 const app = new Hono<{ Bindings: Env }>();
 

@@ -46,6 +46,8 @@ export class RemoteMatchClient {
   public user: AuthUserProfile | null = null;
   private ws: WebSocket | null = null;
   private relayWs: WebSocket | null = null;
+  private relaySeq = 0;
+  private lastRelayRttMs: number | null = null;
   private lastDragSent = 0;
   private activeRoomId: string | null = null;
   private activeRoomToken: string | null = null;
@@ -63,6 +65,10 @@ export class RemoteMatchClient {
   private consecutivePollFailures = 0;
   private onlineListener: (() => void) | null = null;
   private visibilityListener: (() => void) | null = null;
+
+  getRelayRttMs(): number | null {
+    return this.lastRelayRttMs;
+  }
 
   getSavedActiveRoom(): SavedRoomSession | null {
     try {
@@ -358,6 +364,17 @@ export class RemoteMatchClient {
       const uid = encodeURIComponent(this.userId ?? 'anon');
       const rws = new WebSocket(`${CF_RELAY_URL}/ws/${this.activeRoomId}?userId=${uid}`);
       this.relayWs = rws;
+      this.relaySeq = 0;
+
+      rws.onopen = () => {
+        // The DO rejects state-changing frames until this signed token is
+        // verified. Keeping it out of the URL avoids token leakage in logs.
+        this.sendRelay('ROOM_AUTH', {
+          roomToken: this.activeRoomToken,
+          userId: this.userId ?? 'anon',
+          lastSeq: 0,
+        });
+      };
 
       rws.onmessage = (ev) => {
         try {
@@ -368,6 +385,17 @@ export class RemoteMatchClient {
             void this.pollRoomState();
           } else if (msg.type === 'DRAG_PREVIEW' && msg.payload?.playerId !== this.userId) {
             this.activeCallbacks?.onOpponentDrag(msg.payload);
+          } else if (msg.type === 'WELCOME') {
+            this.activeCallbacks?.onConnectionStatus('Live sync connected');
+          } else if (msg.type === 'PONG') {
+            const sentAt = Number(msg.payload?.sentAt);
+            if (Number.isFinite(sentAt)) {
+              this.lastRelayRttMs = Math.max(0, Date.now() - sentAt);
+            }
+          } else if (msg.type === 'ACTION_REJECTED') {
+            this.activeCallbacks?.onActionRejected(
+              String(msg.payload?.reason ?? 'ACTION_REJECTED')
+            );
           }
         } catch {
           // Ignore malformed relay frames
@@ -386,7 +414,10 @@ export class RemoteMatchClient {
 
   private sendRelay(type: string, payload: unknown): void {
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
-      this.relayWs.send(JSON.stringify({ type, ts: Date.now(), payload }));
+      this.relaySeq += 1;
+      this.relayWs.send(
+        JSON.stringify({ type, ts: Date.now(), seq: this.relaySeq, payload })
+      );
     }
   }
 
@@ -604,10 +635,12 @@ export class RemoteMatchClient {
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
       this.sendRelay('DRAG_PREVIEW', {
         playerId: this.userId ?? 'anon',
+        turn,
         xFp,
         yFp,
         active,
         isValid: true,
+        sentAt: now,
       });
       return;
     }

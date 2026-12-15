@@ -1,0 +1,696 @@
+MAGNETIC ROPE GAME - GLOBAL LOW-LAG MULTIPLAYER PLAN
+Prepared: December 15, 2026
+
+
+REALITY CHECK FIRST
+
+True "zero lag" across two globally distant devices is physically impossible.
+If one player is in India and the other in the US, a signal still needs roughly
+200ms or more round-trip over fiber, towers, routing, and mobile networks.
+
+What we CAN achieve is perceived zero lag:
+
+- Your own move appears instantly on your screen.
+- The opponent sees a live drag ghost within about 150-300ms globally.
+- The placement animation starts locally immediately using deterministic physics.
+- The server confirms and corrects in the background.
+- Reconnects and stale packets never break the game.
+
+That is the correct target for Magnetic Rope Game.
+
+
+PART 1 - ALL ERRORS USERS CAN FACE
+
+A. AUTHENTICATION / GOOGLE SIGN-IN ERRORS
+
+1. "Origin is not allowed for the given client ID"
+   Why: Google client does not allow localhost:5173 or the deploy domain.
+   Fix: Add authorized JS origins in Google Cloud Console.
+
+2. Google popup blocked
+   Why: Browser blocks popups or embedded sign-in flows.
+   Fix: Keep a visible "Continue with Google" button. Do not rely on auto popup.
+
+3. "Invalid ID token" / "Audience mismatch"
+   Why: Wrong Google Client ID on backend or frontend.
+   Fix: Use the same GOOGLE_CLIENT_ID in frontend and Cloudflare Worker.
+
+4. Token expired
+   Why: User session sat idle too long.
+   Fix: Detect 401, clear stale localStorage session, show friendly re-login.
+
+5. Clock skew error
+   Why: Device clock is badly wrong.
+   Fix: Server verifies with small tolerance and shows a retry message.
+
+6. Profile stuck at name setup
+   Why: profileComplete remains false.
+   Fix: Allow re-edit display name. Never block offline play because of this.
+
+7. Sign out in one tab breaks another tab
+   Why: localStorage session shared across tabs.
+   Fix: Broadcast session changes or re-fetch /v1/me when tab becomes visible.
+
+8. Third-party cookies blocked
+   Why: Google iframe or popup restrictions.
+   Fix: Provide fallback link/button and handle popup failure gracefully.
+
+Local origins to add in Google Cloud Console:
+   http://localhost:5173
+   http://localhost:3001
+   http://127.0.0.1:5173
+
+
+B. NETWORK / WEBSOCKET ERRORS
+
+1. WebSocket connection failed
+   Why: Wrong wss:// URL, blocked proxy, or invalid upgrade.
+   Fix: Validate URL, use REST fallback, show connection status.
+
+2. Mixed content blocked
+   Why: HTTPS page connecting to ws:// instead of wss://.
+   Fix: Always use wss:// in production.
+
+3. CORS blocked
+   Why: Origin missing from Worker allowlist.
+   Fix: Add Pages domain, custom domain, and localhost dev origins.
+
+4. 403 error
+   Why: Token or origin restriction.
+   Fix: Fix Cloudflare/Google token and origin settings.
+
+5. 429 Too Many Requests
+   Why: Rate limiter triggered by retries or spam.
+   Fix: Exponential backoff. Do not retry in a tight loop.
+
+6. Socket dies on mobile sleep
+   Why: OS suspends background tab.
+   Fix: Reconnect on visibilitychange and online events.
+
+7. NAT timeout
+   Why: Mobile carrier closes idle socket.
+   Fix: Ping/pong every 15-20 seconds.
+
+8. High jitter
+   Why: Network route changes.
+   Fix: Sequence numbers plus interpolation buffer.
+
+9. Packet loss
+   Why: Weak WiFi or mobile network.
+   Fix: Resend critical input with idempotency key.
+
+10. DNS/TLS failure
+    Why: Bad cert or DNS propagation.
+    Fix: Check custom domain and certificate status.
+
+11. Worker or DO cold start
+    Why: Worker wakes after idle.
+    Fix: Prewarm /health and use hibernatable WebSockets.
+
+
+C. MULTIPLAYER STATE / TURN ERRORS
+
+1. Out-of-turn placement
+   Why: Client thinks it is its turn but server disagrees.
+   Fix: Server checks turnSeq and active player.
+
+2. Duplicate placement on double-tap
+   Why: Retry sends same move twice.
+   Fix: Use idempotencyKey per placement.
+
+3. Stale turn accepted
+   Why: Packet from old turn arrives late.
+   Fix: Reject turnSeq lower than currentSeq.
+
+4. Timer disagreement
+   Why: Client uses local Date.now().
+   Fix: Sync to server time offset.
+
+5. Both players place in same turn
+   Why: Race between two clients.
+   Fix: Durable Object serializes input per room.
+
+6. Optimistic board mismatches server
+   Why: Physics/version/hash mismatch.
+   Fix: Send physicsVersion and stateHash. Correct with snapshot.
+
+7. Winner decided differently
+   Why: Divergent simulation.
+   Fix: Server result is authority.
+
+8. Rematch stuck
+   Why: One player disconnected.
+   Fix: Rematch state with timeout and auto-skip.
+
+9. Room config changed mid-match
+   Why: Host changes board during active turn.
+   Fix: Lock config after match starts.
+
+10. Turn timer expires during animation
+    Why: Timer counts simulation/animation time.
+    Fix: Pause or shift deadline around animation using server time.
+
+11. Reconnect shows old board
+    Why: Missing delta since lastSeq.
+    Fix: DO sends snapshot from last acknowledged version.
+
+
+D. ROOM / LOBBY ERRORS
+
+1. Room not found
+   Why: TTL expired or wrong code.
+   Fix: Friendly "Room expired, create new" message.
+
+2. Room full
+   Why: 6 players already joined.
+   Fix: Disable join and show reason.
+
+3. Join link opens logged out
+   Why: /join/CODE visited before auth.
+   Fix: Preserve code, trigger auth gate, auto-join after login.
+
+4. Host leaves
+   Why: Room becomes orphaned.
+   Fix: Host migration or auto-close with notice.
+
+5. Ready state desync
+   Why: REST and WS write different states.
+   Fix: Single source of truth in DO.
+
+6. Room token leaked or reused
+   Why: Token not bound to user/session.
+   Fix: Bind token to user, expiry, and single-use where possible.
+
+7. Reconnect to wrong room
+   Why: sessionStorage stale.
+   Fix: Validate token against current DO.
+
+8. Emote spam
+   Why: No throttle.
+   Fix: Rate-limit to about 1 per 800ms.
+
+
+E. RENDERING / DEVICE UX ERRORS
+
+1. Canvas blank
+   Why: Render loop crashed or canvas size zero.
+   Fix: Error boundary and resize observer.
+
+2. Blurry canvas on high-DPI screens
+   Why: DPR not used or not capped.
+   Fix: DPR cap at 2 and resize properly.
+
+3. Touch offset wrong
+   Why: Thumb covers magnet on mobile.
+   Fix: Keep mobile +64px thumb offset.
+
+4. Desktop hover differs
+   Why: Coarse pointer detection wrong.
+   Fix: Test useInputModality on both mobile and desktop.
+
+5. Small phone overflow
+   Why: Header cards too wide.
+   Fix: clamp(), min-width:0, compact layout.
+
+6. Navigation overlaps match
+   Why: Nav not hidden during match.
+   Fix: Keep regression test for inMatchMode !== NONE.
+
+7. Audio silent
+   Why: Browser blocks audio before user gesture.
+   Fix: Unlock audio on first tap.
+
+8. Haptics unsupported
+   Why: Device/browser has no vibration API.
+   Fix: Silent fallback.
+
+9. Missing emoji boxes
+   Why: OS glyph differences.
+   Fix: Already fixed with custom GameIcons.tsx.
+
+10. Service worker serves old UI
+    Why: Cached shell stale.
+    Fix: no-cache on sw.js and versioned assets.
+
+11. Low-memory crash
+    Why: Canvas leaks or too many animations.
+    Fix: Cancel RAF, clean listeners, cap particles.
+
+
+F. BACKEND / INFRA ERRORS
+
+1. Redis timeout
+   Why: Upstash slow/unavailable.
+   Fix: WorkerResilientStore Neon failover.
+
+2. Postgres cold start
+   Why: Neon scales to zero.
+   Fix: /health prewarm during intro.
+
+3. Lock contention
+   Why: Two writes to same room.
+   Fix: DO serializes. Redis lock only fallback.
+
+4. JWT secret mismatch
+   Why: Vercel server and CF Worker use different secrets.
+   Fix: One canonical backend and one secret.
+
+5. Two backends drift
+   Why: Vercel and Cloudflare both live.
+   Fix: Make Cloudflare canonical and retire Vercel.
+
+6. Env var missing
+   Why: DATABASE_URL, KV_REST_API_URL, KV_REST_API_TOKEN, or JWT_SECRET not set.
+   Fix: Deploy checklist validates /health flags.
+
+7. Migration not applied
+   Why: Neon tables missing.
+   Fix: Run packages/database/migrations/001_init.sql before deploy.
+
+8. DO state lost after hibernation
+   Why: In-memory state not restored.
+   Fix: serializeAttachment / deserializeAttachment.
+
+9. Wrong account deploy
+   Why: Token tied to different Cloudflare account.
+   Fix: Check wrangler whoami and account ID before deploy.
+
+10. Pages build output wrong
+    Why: Output directory misconfigured.
+    Fix: Use apps/web/dist.
+
+
+G. PROGRESSION / REWARD ERRORS
+
+1. Progress lost
+   Why: localStorage only.
+   Fix: Sync XP/gold/streaks to Neon.
+
+2. Duplicate rewards
+   Why: Double-click Claim.
+   Fix: Server-side idempotent claim keys.
+
+3. Daily reset timezone confusion
+   Why: UTC vs local date.
+   Fix: Store UTC key and display local label clearly.
+
+4. Badge mismatch
+   Why: Badges computed locally only.
+   Fix: Server-authoritative badge sync.
+
+5. Cross-device progress missing
+   Why: No account-level state.
+   Fix: Move progression server-side.
+
+
+PART 2 - PROBLEMS SPECIFIC TO CURRENT CODE
+
+1. Production does not use the main WebSocket as primary.
+
+In apps/web/src/engine/RemoteMatchClient.ts:
+
+   if (!isLocalWs) {
+     this.startHttpPolling();
+     return;
+   }
+
+On Cloudflare Pages production, the app uses REST polling every 450ms plus a
+relay WebSocket only for drag/wakeup. That introduces up to 450ms baseline
+delay to state changes. This is the main lag source.
+
+2. Placement in production goes through HTTP POST.
+
+   void this.postRoomAction("place", ...)
+
+Current path:
+   client -> HTTP request -> Worker -> Redis -> simulation -> response -> polling/relay -> opponent
+
+Too many hops for low latency.
+
+3. RoomRelayDO is currently a dumb echo relay.
+
+In apps/cf-ws/src/index.ts:
+
+   const userId = url.searchParams.get("userId") ?? "anon";
+
+It accepts anyone and simply forwards messages. It does not:
+   - validate room token
+   - validate active player
+   - validate turn sequence
+   - serialize inputs
+   - store state
+   - detect stale packets
+   - measure latency
+
+4. Durable Object location is not optimized.
+
+Cloudflare DOs are created near the first request. If the host is in India and
+the guest is in the US, the DO may sit near India, making the US player always
+slower.
+
+Cloudflare docs confirm:
+   - DO location hints are best-effort
+   - Only the first get() respects the hint
+   - DOs do not move after creation
+
+Therefore, choose location at match start using both players' regions.
+
+5. Turn timer uses local device clock.
+
+   remoteSnap.turnDeadlineMs - Date.now()
+
+If a device clock is wrong, the timer is wrong. Must sync to server time.
+
+
+PART 3 - TARGET ARCHITECTURE
+
+Best design: server-authoritative, input-only deterministic sync.
+
+Keep the deterministic @mrg/physics core. It is the biggest advantage.
+
+New flow:
+
+   Player A drags -> tiny WS DRAG frame -> DO -> Player B ghost
+
+   Player A releases -> local instant optimistic animation
+                     -> tiny WS INPUT frame -> DO validates + sequences
+                     -> DO broadcasts INPUT_ACCEPTED to both
+
+   Both clients replay -> same deterministic physics from same input
+
+   DO persists result -> Neon/Upstash async
+   DO sends final hash -> if mismatch, snapshot correction
+
+This removes HTTP polling from the critical path.
+
+
+PART 4 - EXACT IMPLEMENTATION PLAN
+
+PHASE 0 - MEASURE FIRST
+
+Add latency instrumentation before rewriting.
+
+Track:
+   sentAtMs
+   serverReceivedAtMs
+   broadcastAtMs
+   peerReceivedAtMs
+   simulationMs
+   correctionCount
+   reconnectCount
+
+Show in dev HUD:
+
+   WS RTT: 184ms
+   Drag RTT: 191ms
+   Place ACK: 226ms
+   Corrections: 0
+   Region pair: IN <> US
+
+Acceptance:
+   - p50/p95/p99 available per region pair
+   - no guessing where lag happens
+
+
+PHASE 1 - UPGRADE RoomRelayDO INTO MatchDO
+
+Current dumb relay becomes authoritative room coordinator.
+
+Responsibilities:
+   - Validate JWT + roomToken
+   - Bind socket to userId
+   - Store playerId, role, region, lastSeq
+   - Serialize messages per room
+   - Reject stale turns
+   - Broadcast only to peers in same room
+   - Send snapshots on reconnect
+   - Persist final result via ctx.waitUntil
+
+Use hibernation properly:
+
+   this.ctx.acceptWebSocket(ws, [roomId, userId]);
+   ws.serializeAttachment({ userId, roomId, lastSeq });
+
+Constructor restores:
+
+   for (const ws of this.ctx.getWebSockets()) {
+     const attachment = ws.deserializeAttachment();
+     // restore session map
+   }
+
+Also add:
+
+   this.ctx.setWebSocketAutoResponse(
+     new WebSocketRequestResponsePair("ping", "pong")
+   );
+
+
+PHASE 2 - REPLACE HTTP POLLING WITH WS PRIMARY
+
+In RemoteMatchClient.ts:
+
+Current:
+   if (!isLocalWs) {
+     this.startHttpPolling();
+     return;
+   }
+
+Target:
+   this.startWebSocketPrimary();
+
+REST becomes only:
+   - auth
+   - room create/join/config
+   - final history/replay
+   - fallback when WS cannot connect
+
+New message protocol:
+
+Client messages:
+   HELLO  { v, token, roomToken, lastSeq }
+   DRAG   { seq, turn, x, y, active, sentAt }
+   INPUT  { seq, turn, x, y, variant, stateHash, idem, sentAt }
+   PING   { sentAt }
+
+Server messages:
+   WELCOME        { seq, serverNow, region, snapshot? }
+   PEER_DRAG      { playerId, x, y, active, valid }
+   INPUT_ACCEPTED { seq, turn, serverTs, hash }
+   SIM_RESULT     { seq, keyframes, finalHash }
+   CORRECT        { seq, snapshot }
+   PONG           { sentAt, serverTs }
+
+Use versioned messages. Add a protocol version field.
+
+
+PHASE 3 - OPTIMISTIC LOCAL ANIMATION
+
+When the user releases a magnet:
+
+   1. Show magnet immediately locally.
+   2. Run @mrg/physics locally for preview animation.
+   3. Send INPUT to DO.
+   4. When SIM_RESULT arrives:
+      - if finalHash equals localHash, keep animation
+      - else play correction smoothly
+
+This is what makes it feel instant.
+
+Important:
+   - Client animation is visual only.
+   - Server still decides winner and counts.
+
+
+PHASE 4 - SERVER-TIME TURN TIMER
+
+On WELCOME and PONG compute:
+
+   offset = serverTs - sentAt - rtt / 2
+   serverNow = Date.now() + offset
+
+Timer becomes:
+
+   remaining = deadlineMs - serverNow
+
+This fixes wrong-device-clock cheating and desync.
+
+
+PHASE 5 - REGION-AWARE DO PLACEMENT
+
+Get player region from Worker:
+
+   request.cf?.country
+   request.cf?.region
+
+Or the client calls /v1/region.
+
+Region mapping examples:
+
+   India + India       -> apac
+   US East + Europe    -> weur or enam
+   India + US          -> me or weur
+   Asia + Asia         -> apac / apac-se
+   Europe + Europe     -> weur / eeur
+   Australia + NZ      -> oc
+
+Critical rule:
+   Create the DO only when the match starts, after both player regions are known.
+
+   const id = env.MATCH_DO.idFromName(roomId);
+   const stub = env.MATCH_DO.get(id, { locationHint: chosenHint });
+
+Do not create the DO when the host opens the room, because then the guest may
+be far away.
+
+Cloudflare hints are best-effort, but much better than accidental
+host-created location.
+
+
+PHASE 6 - RECONNECT / RESUME
+
+Every socket has:
+   sessionId
+   roomId
+   lastSeq
+
+On reconnect:
+
+   HELLO { roomToken, sessionId, lastSeq }
+
+DO responds:
+   - if lastSeq is recent, send delta state
+   - if too old, send full snapshot
+
+Reconnect policy:
+
+   0.5s -> 1s -> 2s -> 4s -> 8s + jitter
+
+Trigger reconnect on:
+   - onclose
+   - online
+   - visibilitychange
+   - heartbeat failure
+
+
+PHASE 7 - PAYLOAD OPTIMIZATION
+
+Drag preview:
+   - 15-20Hz maximum
+   - skip if movement less than 1px
+   - binary frame preferred
+   - no Redis/Postgres writes
+
+Example drag frame:
+   DRAG | playerIndex | xFp | yFp | active | sentAt
+   About 24 bytes instead of about 150 bytes of JSON.
+
+Placement input:
+   INPUT | seq | turn | xFp | yFp | variant | hash | idem | sentAt
+   About 80 bytes.
+
+Snapshots:
+   Send only changed fields:
+      version, activePlayer, remainingMagnets[], changedMagnets[]
+   Do not send the full board every time.
+
+
+PHASE 8 - TESTING MATRIX
+
+Test these pairs:
+
+   Same city                       target <40ms drag
+   Same country                    target <80ms drag
+   India to Europe                 about 150-220ms
+   India to US                     about 220-350ms
+   Mobile 4G to WiFi               no stale turns
+   Background tab to active tab    clean reconnect
+   2% packet loss                  no duplicate turns
+   30-minute idle match            socket stays alive
+
+Use:
+   - two real phones/laptops in different regions
+   - Cloudflare WARP to simulate regions
+   - wrangler tail for Worker logs
+   - browser console latency HUD
+
+
+PART 5 - LATENCY BUDGET
+
+Local pointer feedback:       0-16ms
+Opponent drag, same region:   <80ms
+Opponent drag, global:        <300ms
+Local placement animation:    0-16ms
+Opponent sees placement:      <300ms global
+Server ACK:                   <250ms global
+Reconnect plus resync:        <2s
+Wrong-state corrections:      <1% of turns
+Redis writes on drag:         0
+
+
+PART 6 - WHAT NOT TO DO
+
+Do not:
+
+1. Use 450ms polling as the primary multiplayer path.
+2. Trust ?userId= as authentication.
+3. Let clients decide the winner.
+4. Send full snapshots on drag.
+5. Use local Date.now() for turn deadlines.
+6. Pre-create the DO before both player regions are known.
+7. Use Vercel and Cloudflare Workers both writing the same room.
+8. Add paid realtime services when Cloudflare DO already fits.
+9. Treat deterministic physics as optional. It is the core advantage.
+10. Animation-block the game while waiting for the server.
+
+
+PART 7 - RECOMMENDED ROLLOUT ORDER
+
+1. Instrument latency.
+   Add RTT/HUD/logs.
+
+2. Upgrade DO auth and validation.
+   Fix the ?userId= security gap.
+
+3. Move WS to primary.
+   Keep REST fallback only.
+
+4. Implement input-only placement.
+   Optimistic local animation plus server hash check.
+
+5. Server-time countdown.
+   Fix timer cheating and desync.
+
+6. Region-aware DO creation.
+   Use locationHint at match start.
+
+7. Reconnect/resume.
+   lastSeq, delta snapshots, heartbeat.
+
+8. Global testing.
+   India to US, India to Europe, mobile 4G.
+
+9. Feature flag rollout.
+   Private rooms first, then quick match.
+
+10. Retire legacy Vercel path.
+    After the two-device production test passes.
+
+
+BOTTOM LINE
+
+The best path is:
+
+Cloudflare Durable Object as one authoritative room sequencer, plus input-only
+deterministic physics replay, plus optimistic local animation, plus REST kept
+only for durable storage and fallback.
+
+That gives the lowest possible perceived lag globally while staying within
+the $0-extra-subscription stack.
+
+This multiplayer plan has not been implemented yet. The earlier localhost work
+only fixed the React hook crash and the localhost API-base issue.
+
+Recommended next step:
+
+Start with Phase 1: upgrade RoomRelayDO into an authenticated authoritative
+MatchDO.
