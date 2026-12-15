@@ -408,17 +408,11 @@ export class MatchDO extends DurableObject<Env> {
       ws,
       'WELCOME',
       {
-        roomId: this.roomId,
-        userId: claims.sub,
-        role: claims.role,
-        region: updated.region,
         sentAt: clientSentAt,
         serverNow: Date.now(),
-        seq: this.seq,
         sessionId: requestedSessionId,
         resumed: canResume && resumeFromSeq > 0,
         resumeFromSeq,
-        snapshot,
       },
       this.seq
     );
@@ -494,11 +488,7 @@ export class MatchDO extends DurableObject<Env> {
         xFp: toFixedPoint(payload.xFp),
         yFp: toFixedPoint(payload.yFp),
         active: Boolean(payload.active),
-        isValid: true,
         turn,
-        seq,
-        sentAt: payload.sentAt ?? msg.ts ?? now,
-        serverTs: now,
       },
       ws,
       seq
@@ -626,6 +616,7 @@ export class MatchDO extends DurableObject<Env> {
         room.phase = 'FINISHED';
         room.activePlayerId = null;
         room.turnDeadlineMs = null;
+        room.rejoinDeadlines = {};
         matchOver = { winnerId: activePlayer.id, reason: 'EMPTY_HAND' };
         await deps.store.set(roomOverKey(roomId), JSON.stringify(matchOver), 7200);
       } else {
@@ -668,8 +659,6 @@ export class MatchDO extends DurableObject<Env> {
         snapshot: outcome.room,
         simulation: outcome.simulation,
         matchOver: outcome.matchOver,
-        seq,
-        serverTs: Date.now(),
       },
       undefined,
       seq

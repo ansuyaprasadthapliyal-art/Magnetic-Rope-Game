@@ -63,6 +63,8 @@ export interface RoomSnapshotPayload {
   currentTurn: number;
   activePlayerId: string | null;
   turnDeadlineMs: number | null;
+  /** userId -> epoch ms by which a disconnected player must rejoin. */
+  rejoinDeadlines?: Record<string, number> | null;
   worldState: WorldState;
 }
 

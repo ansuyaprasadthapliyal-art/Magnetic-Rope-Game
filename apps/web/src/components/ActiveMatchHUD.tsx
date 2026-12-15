@@ -8,6 +8,7 @@ interface ActiveMatchHUDProps {
   turnLabel: string;
   timerSec?: number | null;
   turnPaused?: boolean;
+  rejoinCountdownSec?: number | null;
   statusBanner: string | null;
   footerLabel: string;
   latencyMs?: number | null;
@@ -30,6 +31,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   turnLabel,
   timerSec,
   turnPaused = false,
+  rejoinCountdownSec = null,
   statusBanner,
   footerLabel,
   latencyMs,
@@ -241,8 +243,8 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
           </div>
 
           {/* Live Status / Snap Alert + Slow-Mo Replay Pill */}
-          {(statusBanner || canSlowMo) && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+          {(statusBanner || canSlowMo || rejoinCountdownSec !== null) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
               {statusBanner && (
                 <div
                   className="bronze-pill"
@@ -253,7 +255,8 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
                     color: statusBanner.startsWith('Rejected')
                       ? '#ffd6cf'
                       : statusBanner.startsWith('SNAP') ||
-                          statusBanner.startsWith('Turn paused')
+                          statusBanner.startsWith('Turn paused') ||
+                          statusBanner.startsWith('Waiting for')
                         ? '#facc15'
                         : '#f7efe2',
                     background: statusBanner.startsWith('Rejected')
@@ -262,6 +265,22 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
                   }}
                 >
                   {statusBanner}
+                </div>
+              )}
+              {rejoinCountdownSec !== null && (
+                <div
+                  className="bronze-pill"
+                  style={{
+                    padding: '4px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.04em',
+                    color: rejoinCountdownSec <= 15 ? '#ffd6cf' : '#facc15',
+                    background: rejoinCountdownSec <= 15 ? 'rgba(126, 31, 18, 0.92)' : undefined,
+                  }}
+                >
+                  ⏳ REJOIN {Math.floor(rejoinCountdownSec / 60)}:
+                  {String(rejoinCountdownSec % 60).padStart(2, '0')}
                 </div>
               )}
               {canSlowMo && (

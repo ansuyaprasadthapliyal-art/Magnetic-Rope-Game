@@ -52,6 +52,11 @@ import {
 
 const CF_WORKER_URL = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
 
+function formatCountdown(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+}
+
 function getDefaultApiBase(): string {
   const configured = import.meta.env.VITE_API_URL;
   if (configured) return configured.replace(/\/$/, '');
@@ -122,6 +127,7 @@ export const App: React.FC = () => {
   } | null>(null);
   const [relayRttMs, setRelayRttMs] = useState<number | null>(null);
   const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
+  const [rejoinCountdownSec, setRejoinCountdownSec] = useState<number | null>(null);
   const [joinInput, setJoinInput] = useState('');
 
   const remoteClientRef = useRef<RemoteMatchClient | null>(null);
@@ -233,6 +239,8 @@ export const App: React.FC = () => {
       setRemoteWinnerId(null);
       setRemoteMatchReason(null);
       setRemoteDrag(null);
+      setOnlineTimerSec(null);
+      setRejoinCountdownSec(null);
       setShowPauseModal(false);
       setShowForfeitConfirm(false);
 
@@ -708,6 +716,26 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [inMatchMode, remoteSnap?.turnDeadlineMs]);
 
+  // 90s rejoin grace countdown. Uses the same server clock as the turn timer.
+  useEffect(() => {
+    if (
+      inMatchMode !== 'ONLINE' ||
+      remoteSnap?.phase !== 'PLAYING' ||
+      Object.keys(remoteSnap.rejoinDeadlines ?? {}).length === 0
+    ) {
+      setRejoinCountdownSec(null);
+      return;
+    }
+    const earliestDeadline = Math.min(...Object.values(remoteSnap.rejoinDeadlines ?? {}));
+    const updateCountdown = () => {
+      const serverNow = remoteClientRef.current?.getServerNowMs() ?? Date.now();
+      setRejoinCountdownSec(Math.max(0, Math.ceil((earliestDeadline - serverNow) / 1000)));
+    };
+    updateCountdown();
+    const id = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(id);
+  }, [inMatchMode, remoteSnap?.phase, remoteSnap?.rejoinDeadlines]);
+
   // AI bot turn execution
   useEffect(() => {
     if (
@@ -969,13 +997,23 @@ export const App: React.FC = () => {
       remoteSnap.players.findIndex((p) => p.id === remoteSnap.activePlayerId)
     );
     const activeOnlinePlayer = remoteSnap.players[activeIdx];
+    const rejoinEntries = Object.entries(remoteSnap.rejoinDeadlines ?? {}).sort(
+      (a, b) => a[1] - b[1]
+    );
+    const rejoinPlayerId = rejoinEntries[0]?.[0] ?? null;
+    const rejoinPlayer = rejoinPlayerId
+      ? remoteSnap.players.find((p) => p.id === rejoinPlayerId)
+      : null;
     const turnPaused =
       remoteSnap.phase === 'PLAYING' &&
       remoteSnap.config.turnTimerSec > 0 &&
       !activeOnlinePlayer?.connected;
-    const connectionBanner = turnPaused
-      ? `Turn paused — waiting for ${activeOnlinePlayer?.name ?? 'player'} to reconnect.`
-      : null;
+    const connectionBanner =
+      rejoinPlayer && rejoinCountdownSec !== null
+        ? turnPaused
+          ? `Turn paused — ${rejoinPlayer.name} has ${formatCountdown(rejoinCountdownSec)} to rejoin.`
+          : `Waiting for ${rejoinPlayer.name} — ${formatCountdown(rejoinCountdownSec)} to rejoin or forfeit.`
+        : null;
     const winnerPlayer = remoteWinnerId
       ? remoteSnap.players.find((p) => p.id === remoteWinnerId)
       : null;
@@ -991,6 +1029,7 @@ export const App: React.FC = () => {
           turnLabel={isMyTurn ? 'YOUR TURN' : `${activeOnlinePlayer?.name ?? 'OPPONENT'}'S TURN`}
           timerSec={turnPaused ? null : onlineTimerSec}
           turnPaused={turnPaused}
+          rejoinCountdownSec={rejoinCountdownSec}
           statusBanner={connectionBanner ?? statusBanner}
           footerLabel={`Online — ${remoteSnap.config.ropeSize} Arena — Classic Rules`}
           latencyMs={relayRttMs}

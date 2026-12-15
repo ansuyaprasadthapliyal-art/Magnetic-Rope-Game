@@ -77,6 +77,7 @@ export class RemoteMatchClient {
   private lastReadyMaskSeen = '';
   private lastDeadlineSeen: string | null = null;
   private lastConnectionsSeen = '';
+  private lastRejoinSeen = '';
   private matchOverEmitted = false;
   private pollInFlight = false;
   private placeInFlight = false;
@@ -90,6 +91,13 @@ export class RemoteMatchClient {
 
   getServerNowMs(): number {
     return Date.now() + (this.serverClockOffsetMs ?? 0);
+  }
+
+  private rejoinStateKey(snap: RoomSnapshotPayload): string {
+    return Object.entries(snap.rejoinDeadlines ?? {})
+      .map(([id, deadline]) => `${id}:${deadline}`)
+      .sort()
+      .join('|');
   }
 
   private updateServerClock(sentAt: number, serverTs: number): void {
@@ -410,6 +418,7 @@ export class RemoteMatchClient {
     this.lastReadyMaskSeen = '';
     this.lastDeadlineSeen = null;
     this.lastConnectionsSeen = '';
+    this.lastRejoinSeen = '';
     this.matchOverEmitted = false;
     this.consecutivePollFailures = 0;
 
@@ -430,6 +439,7 @@ export class RemoteMatchClient {
       this.lastReadyMaskSeen = snap.players.map((p) => (p.ready ? '1' : '0')).join('');
       this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
       this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
+      this.lastRejoinSeen = this.rejoinStateKey(snap);
       cb.onSnapshot(snap);
     }
 
@@ -513,7 +523,7 @@ export class RemoteMatchClient {
     void this.pollRoomState();
     this.pollTimer = window.setInterval(() => {
       void this.pollRoomState();
-    }, 450);
+    }, 650);
   }
 
   private connectRelayWs(): void {
@@ -693,6 +703,7 @@ export class RemoteMatchClient {
     if (this.lastReadyMaskSeen) params.set('sinceReady', this.lastReadyMaskSeen);
     if (this.lastDeadlineSeen) params.set('sinceDeadline', this.lastDeadlineSeen);
     if (this.lastConnectionsSeen) params.set('sinceConnections', this.lastConnectionsSeen);
+    if (this.lastRejoinSeen) params.set('sinceRejoin', this.lastRejoinSeen);
 
     try {
       const res = await fetch(
@@ -778,6 +789,7 @@ export class RemoteMatchClient {
     this.lastReadyMaskSeen = snap.players.map((p) => (p.ready ? '1' : '0')).join('');
     this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
     this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
+    this.lastRejoinSeen = this.rejoinStateKey(snap);
     cb.onSnapshot(snap);
 
     if (data.dragPreview && data.dragPreview.playerId !== this.userId) {
@@ -911,17 +923,16 @@ export class RemoteMatchClient {
 
   sendDragPreview(turn: number, xFp: number, yFp: number, active: boolean): void {
     const now = Date.now();
-    if (now - this.lastDragSent < 50) return;
+    if (now - this.lastDragSent < 70) return;
     this.lastDragSent = now;
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+      // The DO binds identity from the room token, so identity/proof fields
+      // are redundant. Quantising drag coords also shortens every frame.
       this.sendRelay('DRAG_PREVIEW', {
-        playerId: this.userId ?? 'anon',
         turn,
-        xFp,
-        yFp,
+        xFp: Math.round(xFp / 256) * 256,
+        yFp: Math.round(yFp / 256) * 256,
         active,
-        isValid: true,
-        sentAt: now,
       });
       return;
     }
