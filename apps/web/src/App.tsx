@@ -75,6 +75,9 @@ export const App: React.FC = () => {
   const [showOfflineSetup, setShowOfflineSetup] = useState(false);
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [showForfeitConfirm, setShowForfeitConfirm] = useState(false);
+  const [forfeitPending, setForfeitPending] = useState(false);
+  const [forfeitError, setForfeitError] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   const [drawRopeMode, setDrawRopeMode] = useState(false);
 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
@@ -161,6 +164,36 @@ export const App: React.FC = () => {
     }
     // Pre-warm Cloudflare Worker / API & Redis/Postgres pools during intro
     void fetch(`${getDefaultApiBase()}/health`).catch(() => {});
+  }, []);
+
+  // Surface a refresh prompt only when an already-open app receives a newer
+  // build. Never auto-reload: that could interrupt a live match.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    const markAvailable = () => {
+      if (hadController) setUpdateAvailable(true);
+    };
+    const onMessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === 'MRG_NEW_VERSION') markAvailable();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', markAvailable);
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    void navigator.serviceWorker.ready
+      .then((registration) => {
+        registration.addEventListener('updatefound', () => {
+          const installing = registration.installing;
+          if (!installing || !navigator.serviceWorker.controller) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed') markAvailable();
+          });
+        });
+      })
+      .catch(() => {});
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', markAvailable);
+      navigator.serviceWorker.removeEventListener('message', onMessage);
+    };
   }, []);
 
   useEffect(() => {
@@ -250,6 +283,31 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Forfeit is committed only from the server response. While the request is
+  // in flight the player sees a terminal pending screen and cannot re-enter
+  // the board or trigger a second forfeit.
+  const submitForfeit = useCallback(async () => {
+    if (forfeitPending) return;
+    const client = remoteClientRef.current;
+    if (!client) return;
+
+    setShowPauseModal(false);
+    setShowForfeitConfirm(false);
+    setForfeitError(false);
+    setForfeitPending(true);
+
+    const result = await client.leaveMatch();
+    const committed = result ?? onlineResultRef.current;
+    if (committed) {
+      commitOnlineResult(committed);
+      setForfeitError(false);
+    } else {
+      setStatusBanner('Forfeit was not confirmed — use RETRY FORFEIT.');
+      setForfeitError(true);
+    }
+    setForfeitPending(false);
+  }, [commitOnlineResult, forfeitPending]);
+
   const connectToOnlineRoom = useCallback(
     (
       wsUrl: string,
@@ -267,6 +325,8 @@ export const App: React.FC = () => {
       setRejoinCountdownSec(null);
       setShowPauseModal(false);
       setShowForfeitConfirm(false);
+      setForfeitPending(false);
+      setForfeitError(false);
 
       remoteClientRef.current!.connectWebSocket(
         wsUrl,
@@ -824,6 +884,32 @@ export const App: React.FC = () => {
   );
   recordMatchProgressRef.current = recordMatchProgress;
 
+  // While the forfeit request is in flight, show a terminal pending screen.
+  // No board, pause button, or second forfeit is reachable during this state.
+  if (inMatchMode === 'ONLINE' && forfeitPending) {
+    return (
+      <MatchResultScreen
+        result={null}
+        players={remoteSnap?.players ?? []}
+        myUserId={remoteClientRef.current?.userId ?? null}
+        pending
+        pendingMessage={
+          forfeitError
+            ? 'The arena did not confirm the forfeit. Retry, or return to the match.'
+            : 'Ending the match on both devices...'
+        }
+        pendingActionLabel={forfeitError ? 'RETRY FORFEIT' : undefined}
+        exitLabel={forfeitError ? 'BACK TO MATCH' : undefined}
+        onRematch={() => void submitForfeit()}
+        onExit={() => {
+          if (!forfeitError) return;
+          setForfeitPending(false);
+          setForfeitError(false);
+        }}
+      />
+    );
+  }
+
   // A declared winner is terminal. This screen wins over every match view so
   // a delayed snapshot can never return either device to a finished board.
   if (inMatchMode === 'ONLINE' && (onlineResult || remoteSnap?.phase === 'FINISHED')) {
@@ -1205,18 +1291,10 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn-danger"
-                onClick={() => {
-                  const client = remoteClientRef.current;
-                  const myId = client?.userId;
-                  const opponent = remoteSnap.players.find((p) => p.id !== myId);
-                  commitOnlineResult({
-                    winnerId: opponent?.id ?? myId ?? '',
-                    reason: 'OPPONENT_FORFEIT',
-                  });
-                  if (client) void client.leaveMatch();
-                }}
+                disabled={forfeitPending}
+                onClick={() => void submitForfeit()}
               >
-                YES, FORFEIT
+                {forfeitPending ? 'ENDING MATCH...' : 'YES, FORFEIT'}
               </button>
             </div>
           </div>
@@ -1236,6 +1314,14 @@ export const App: React.FC = () => {
   return (
     <div className="mrg-shell">
       <SkyIslandBackdrop />
+      {updateAvailable && (
+        <div className="mrg-update-toast" role="status">
+          <span>New version ready</span>
+          <button type="button" onClick={() => window.location.reload()}>
+            REFRESH
+          </button>
+        </div>
+      )}
       <BottomNavBar
         activeTab={activeTab}
         dailyBadgeCount={dailyBadgeCount}

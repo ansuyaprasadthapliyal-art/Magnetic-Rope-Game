@@ -6,6 +6,9 @@ interface MatchResultScreenProps {
   players: PlayerSlot[];
   myUserId: string | null;
   pending: boolean;
+  pendingMessage?: string;
+  pendingActionLabel?: string;
+  exitLabel?: string;
   onRematch: () => void;
   onExit: () => void;
 }
@@ -15,6 +18,9 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
   players,
   myUserId,
   pending,
+  pendingMessage,
+  pendingActionLabel,
+  exitLabel,
   onRematch,
   onExit,
 }) => {
@@ -25,12 +31,14 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
 
   const face = pending ? '⏳' : didWin ? '🏆' : wasForfeit ? '🚪' : '🧲';
   const title = pending
-    ? 'FINALISING MATCH'
+    ? pendingActionLabel
+      ? 'FORFEIT NOT CONFIRMED'
+      : 'FINALISING MATCH'
     : didWin
       ? 'VICTORY'
       : `${winner?.name ?? 'Opponent'} Wins`;
   const message = pending
-    ? 'Confirming the final result with the arena...'
+    ? pendingMessage ?? 'Confirming the final result with the arena...'
     : wasForfeit
       ? didWin
         ? `${loser?.name ?? 'Opponent'} left the match. You win by forfeit.`
@@ -48,7 +56,7 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
           <span>{face}</span>
         </div>
 
-        <div className="result-eyebrow">{pending ? 'MATCH COMPLETE' : 'MATCH COMPLETE'}</div>
+        <div className="result-eyebrow">{pendingActionLabel ? 'CONNECTION ISSUE' : 'MATCH COMPLETE'}</div>
         <h1 className="result-title">{title}</h1>
         <p className="result-message">{message}</p>
 
@@ -69,6 +77,11 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
           </span>
         </div>
 
+        {pending && pendingActionLabel && (
+          <button type="button" className="btn-copper result-primary" onClick={onRematch}>
+            {pendingActionLabel}
+          </button>
+        )}
         {!pending && didWin && (
           <button type="button" className="btn-copper result-primary" onClick={onRematch}>
             INSTANT REMATCH
@@ -76,10 +89,10 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
         )}
         <button
           type="button"
-          className={pending || didWin ? 'btn-cream result-secondary' : 'btn-copper result-primary'}
+          className="btn-cream result-secondary"
           onClick={onExit}
         >
-          EXIT TO HUB
+          {exitLabel ?? 'EXIT TO HUB'}
         </button>
       </div>
     </div>

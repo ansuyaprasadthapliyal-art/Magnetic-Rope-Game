@@ -16,6 +16,14 @@ export interface RemoteClientCallbacks {
   onConnectionStatus: (msg: string) => void;
 }
 
+interface RoomActionResponse {
+  ok?: boolean;
+  snapshot?: RoomSnapshotPayload;
+  simulation?: TurnSimulationPayload | null;
+  matchOver?: MatchOverPayload | null;
+  error?: string;
+}
+
 export interface AuthUserProfile {
   id: string;
   username: string;
@@ -844,8 +852,8 @@ export class RemoteMatchClient {
     }
   }
 
-  private async postRoomAction(path: string, body: unknown): Promise<void> {
-    if (!this.activeRoomId || !this.activeRoomToken) return;
+  private async postRoomAction(path: string, body: unknown): Promise<RoomActionResponse | null> {
+    if (!this.activeRoomId || !this.activeRoomToken) return null;
     const isSilent = path === 'drag';
     const maxAttempts = isSilent ? 1 : 3;
     const delays = [0, 150, 400];
@@ -854,7 +862,7 @@ export class RemoteMatchClient {
       if (attempt > 0) {
         await new Promise((r) => setTimeout(r, delays[attempt] ?? 400));
       }
-      if (!this.activeRoomId || !this.activeRoomToken) return;
+      if (!this.activeRoomId || !this.activeRoomToken) return null;
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 6000);
       try {
@@ -867,19 +875,19 @@ export class RemoteMatchClient {
           body: JSON.stringify(body),
           signal: controller.signal,
         });
-        const data = await res.json().catch(() => ({}));
+        const data = (await res.json().catch(() => ({}))) as RoomActionResponse;
         if (res.status === 503 || res.status >= 500) {
           if (attempt < maxAttempts - 1) continue;
         }
         if (!res.ok) {
           if (res.status === 409) {
             void this.pollRoomState();
-            return;
+            return null;
           }
           if (!isSilent) {
             this.activeCallbacks?.onActionRejected(data.error ?? 'ACTION_FAILED');
           }
-          return;
+          return null;
         }
         if (data.simulation) {
           const statePayload = {
@@ -890,11 +898,14 @@ export class RemoteMatchClient {
           this.applyPolledState(statePayload);
           this.sendRelay('SYNC_STATE', statePayload);
         } else if (data.snapshot) {
-          const statePayload = { snapshot: data.snapshot };
+          const statePayload = {
+            snapshot: data.snapshot,
+            matchOver: data.matchOver ?? null,
+          };
           this.applyPolledState(statePayload);
           this.sendRelay('SYNC_STATE', statePayload);
         }
-        return;
+        return data;
       } catch {
         if (attempt >= maxAttempts - 1 && !isSilent) {
           this.activeCallbacks?.onConnectionStatus('Network unstable — retrying sync...');
@@ -904,6 +915,7 @@ export class RemoteMatchClient {
         window.clearTimeout(timeoutId);
       }
     }
+    return null;
   }
 
   sendStartMatch(): void {
@@ -1012,10 +1024,17 @@ export class RemoteMatchClient {
     this.disconnect(false);
   }
 
-  /** Explicit leave during a match: forfeit and finish the room. */
-  async leaveMatch(): Promise<void> {
-    await this.postRoomAction('leave', { forfeit: true });
+  /**
+   * Explicit leave during a match: forfeit and finish the room.
+   * Returns the authoritative result from the server. The returned snapshot
+   * has already been applied through applyPolledState, so the UI commits only
+   * after the server confirms the finish.
+   */
+  async leaveMatch(): Promise<MatchOverPayload | null> {
+    const data = await this.postRoomAction('leave', { forfeit: true });
+    const result = data?.matchOver ?? null;
     this.disconnect(false);
+    return result;
   }
 
   disconnect(preserveSavedRoom = false): void {

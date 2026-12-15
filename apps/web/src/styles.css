@@ -451,6 +451,40 @@ body,
     radial-gradient(circle at 88% 74%, rgba(94, 201, 120, 0.12), transparent 32%);
 }
 
+.mrg-update-toast {
+  position: fixed;
+  z-index: 120;
+  top: calc(var(--mrg-safe-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgba(18, 36, 22, 0.94);
+  border: 1px solid rgba(255, 220, 138, 0.55);
+  box-shadow: 0 12px 30px rgba(8, 18, 10, 0.38);
+  color: #fff6dd;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(12px);
+}
+
+.mrg-update-toast button {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #d49a3c;
+  background: linear-gradient(180deg, #ffd979 0%, #d6952d 100%);
+  color: #33200b;
+  font-size: 0.7rem;
+  font-weight: 900;
+}
+
 .mrg-main {
   z-index: 2;
   padding:

@@ -817,6 +817,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     const body = (await c.req.json().catch(() => ({}))) as { forfeit?: boolean };
     const forfeit = body.forfeit === true;
     let matchOver: MatchOverPayload | null = null;
+    let updatedSnapshot: RoomSnapshotPayload | null = null;
 
     await withRoomLock(deps.store, claims.roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
@@ -841,22 +842,35 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           winnerId: opponent?.id ?? claims.sub,
           reason: 'OPPONENT_FORFEIT',
         };
-        await deps.store.set(
-          roomOverKey(claims.roomId),
-          JSON.stringify(matchOver),
-          7200
-        );
+        await Promise.all([
+          deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200),
+          deps.store.del(roomSimKey(claims.roomId)),
+          deps.store.del(roomDragKey(claims.roomId)),
+          deps.store.del(roomEmoteKey(claims.roomId)),
+        ]);
         const leaver = room.players.find((p) => p.id === claims.sub);
         if (leaver) leaver.connected = false;
+      } else if (room.phase === 'FINISHED') {
+        // Idempotent retry: the result already exists. Return it so a second
+        // tap cannot put the leaver back into a playable board.
+        const overRaw = await deps.store.get(roomOverKey(claims.roomId));
+        matchOver = overRaw
+          ? (JSON.parse(overRaw) as MatchOverPayload)
+          : {
+              winnerId: room.players.find((p) => p.id !== claims.sub)?.id ?? claims.sub,
+              reason: 'OPPONENT_FORFEIT',
+            };
       } else {
         const p = room.players.find((pl) => pl.id === claims.sub);
         if (p) p.connected = false;
       }
 
       await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+      updatedSnapshot = room;
     });
 
+    if (!updatedSnapshot) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return c.json({ ok: true, matchOver });
+    return c.json({ ok: true, matchOver, snapshot: updatedSnapshot });
   });
 }
