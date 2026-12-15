@@ -693,7 +693,8 @@ export const App: React.FC = () => {
       return;
     }
     const updateTimer = () => {
-      const rem = Math.max(0, Math.ceil((remoteSnap.turnDeadlineMs! - Date.now()) / 1000));
+      const serverNow = remoteClientRef.current?.getServerNowMs() ?? Date.now();
+      const rem = Math.max(0, Math.ceil((remoteSnap.turnDeadlineMs! - serverNow) / 1000));
       setOnlineTimerSec(rem);
     };
     updateTimer();

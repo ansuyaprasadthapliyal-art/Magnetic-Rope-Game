@@ -343,11 +343,14 @@ export class MatchDO extends DurableObject<Env> {
     this.sessions.set(ws, updated);
 
     const snapshot = await this.getRoomSnapshot();
+    const clientSentAt =
+      typeof msg.payload?.sentAt === 'number' ? msg.payload.sentAt : msg.ts ?? Date.now();
     this.send(ws, 'WELCOME', {
       roomId: this.roomId,
       userId: claims.sub,
       role: claims.role,
       region: updated.region,
+      sentAt: clientSentAt,
       serverNow: Date.now(),
       seq: this.seq,
       snapshot,

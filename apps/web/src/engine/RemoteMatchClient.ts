@@ -50,6 +50,7 @@ export class RemoteMatchClient {
   private relayAuthenticated = false;
   private relayPingTimer: number | null = null;
   private lastRelayRttMs: number | null = null;
+  private serverClockOffsetMs: number | null = null;
   private pendingPlaceBody: {
     turn: number;
     xFp: number;
@@ -77,6 +78,20 @@ export class RemoteMatchClient {
 
   getRelayRttMs(): number | null {
     return this.lastRelayRttMs;
+  }
+
+  getServerNowMs(): number {
+    return Date.now() + (this.serverClockOffsetMs ?? 0);
+  }
+
+  private updateServerClock(sentAt: number, serverTs: number): void {
+    if (!Number.isFinite(sentAt) || !Number.isFinite(serverTs)) return;
+    const rtt = Math.max(0, Date.now() - sentAt);
+    const measured = serverTs - sentAt - rtt / 2;
+    this.serverClockOffsetMs =
+      this.serverClockOffsetMs === null
+        ? measured
+        : this.serverClockOffsetMs * 0.8 + measured * 0.2;
   }
 
   private clearPlaceFallback(): void {
@@ -367,6 +382,7 @@ export class RemoteMatchClient {
     this.useHttpTransport = true;
     this.stopRelayPing();
     this.relayAuthenticated = false;
+    this.serverClockOffsetMs = null;
     if (this.relayWs) {
       this.relayWs.onclose = null;
       this.relayWs.close();
@@ -436,12 +452,17 @@ export class RemoteMatchClient {
             });
           } else if (msg.type === 'WELCOME') {
             this.relayAuthenticated = true;
+            this.updateServerClock(
+              Number(msg.payload?.sentAt ?? msg.ts),
+              Number(msg.payload?.serverNow ?? msg.ts)
+            );
             this.activeCallbacks?.onConnectionStatus('Live sync connected');
             this.sendRelay('PING', { sentAt: Date.now() });
           } else if (msg.type === 'PONG') {
             const sentAt = Number(msg.payload?.sentAt);
             if (Number.isFinite(sentAt)) {
               this.lastRelayRttMs = Math.max(0, Date.now() - sentAt);
+              this.updateServerClock(sentAt, Number(msg.payload?.serverTs ?? msg.ts));
             }
           } else if (msg.type === 'ACTION_REJECTED') {
             const reason = String(msg.payload?.reason ?? 'ACTION_REJECTED');
@@ -753,6 +774,7 @@ export class RemoteMatchClient {
     this.clearPlaceFallback();
     this.stopRelayPing();
     this.relayAuthenticated = false;
+    this.serverClockOffsetMs = null;
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;
