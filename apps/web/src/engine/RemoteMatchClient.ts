@@ -47,7 +47,15 @@ export class RemoteMatchClient {
   private ws: WebSocket | null = null;
   private relayWs: WebSocket | null = null;
   private relaySeq = 0;
+  private relayAuthenticated = false;
   private lastRelayRttMs: number | null = null;
+  private pendingPlaceBody: {
+    turn: number;
+    xFp: number;
+    yFp: number;
+    variantId: string;
+  } | null = null;
+  private placeFallbackTimer: number | null = null;
   private lastDragSent = 0;
   private activeRoomId: string | null = null;
   private activeRoomToken: string | null = null;
@@ -68,6 +76,25 @@ export class RemoteMatchClient {
 
   getRelayRttMs(): number | null {
     return this.lastRelayRttMs;
+  }
+
+  private clearPlaceFallback(): void {
+    if (this.placeFallbackTimer !== null) {
+      window.clearTimeout(this.placeFallbackTimer);
+      this.placeFallbackTimer = null;
+    }
+    this.pendingPlaceBody = null;
+    this.placeInFlight = false;
+  }
+
+  private fallbackToHttpPlace(body: {
+    turn: number;
+    xFp: number;
+    yFp: number;
+    variantId: string;
+  }): void {
+    this.clearPlaceFallback();
+    void this.postRoomAction('place', body);
   }
 
   getSavedActiveRoom(): SavedRoomSession | null {
@@ -365,6 +392,7 @@ export class RemoteMatchClient {
       const rws = new WebSocket(`${CF_RELAY_URL}/ws/${this.activeRoomId}?userId=${uid}`);
       this.relayWs = rws;
       this.relaySeq = 0;
+      this.relayAuthenticated = false;
 
       rws.onopen = () => {
         // The DO rejects state-changing frames until this signed token is
@@ -385,7 +413,15 @@ export class RemoteMatchClient {
             void this.pollRoomState();
           } else if (msg.type === 'DRAG_PREVIEW' && msg.payload?.playerId !== this.userId) {
             this.activeCallbacks?.onOpponentDrag(msg.payload);
+          } else if (msg.type === 'MATCH_UPDATE' && msg.payload?.snapshot) {
+            this.clearPlaceFallback();
+            this.applyPolledState({
+              snapshot: msg.payload.snapshot,
+              lastSimulation: msg.payload.simulation ?? null,
+              matchOver: msg.payload.matchOver ?? null,
+            });
           } else if (msg.type === 'WELCOME') {
+            this.relayAuthenticated = true;
             this.activeCallbacks?.onConnectionStatus('Live sync connected');
           } else if (msg.type === 'PONG') {
             const sentAt = Number(msg.payload?.sentAt);
@@ -393,9 +429,15 @@ export class RemoteMatchClient {
               this.lastRelayRttMs = Math.max(0, Date.now() - sentAt);
             }
           } else if (msg.type === 'ACTION_REJECTED') {
-            this.activeCallbacks?.onActionRejected(
-              String(msg.payload?.reason ?? 'ACTION_REJECTED')
-            );
+            const reason = String(msg.payload?.reason ?? 'ACTION_REJECTED');
+            if (this.pendingPlaceBody) {
+              // The DO rejected the WS input before writing state. REST is
+              // still authoritative for compatibility, so retry there.
+              const body = this.pendingPlaceBody;
+              this.fallbackToHttpPlace(body);
+              return;
+            }
+            this.activeCallbacks?.onActionRejected(reason);
           }
         } catch {
           // Ignore malformed relay frames
@@ -403,8 +445,13 @@ export class RemoteMatchClient {
       };
 
       rws.onclose = () => {
+        this.relayAuthenticated = false;
         if (this.relayWs === rws) {
           this.relayWs = null;
+          if (this.pendingPlaceBody) {
+            const body = this.pendingPlaceBody;
+            this.fallbackToHttpPlace(body);
+          }
         }
       };
     } catch {
@@ -651,14 +698,31 @@ export class RemoteMatchClient {
 
   sendPlaceMagnet(turn: number, xFp: number, yFp: number): void {
     if (this.placeInFlight) return;
+    const body = { turn, xFp, yFp, variantId: 'STANDARD' };
+
+    // Phase 2: the authenticated Durable Object is the primary input path.
+    // REST stays as a silent fallback if the socket rejects or drops the frame.
+    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.relayAuthenticated) {
+      this.placeInFlight = true;
+      this.pendingPlaceBody = body;
+      this.sendRelay('PLACE_MAGNET', body);
+      this.placeFallbackTimer = window.setTimeout(() => {
+        if (this.pendingPlaceBody) {
+          const pending = this.pendingPlaceBody;
+          this.fallbackToHttpPlace(pending);
+        }
+      }, 2500);
+      return;
+    }
+
     if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
       this.placeInFlight = true;
-      void this.postRoomAction('place', { turn, xFp, yFp, variantId: 'STANDARD' }).finally(() => {
+      void this.postRoomAction('place', body).finally(() => {
         this.placeInFlight = false;
       });
       return;
     }
-    this.send('PLACE_MAGNET', { turn, xFp, yFp, variantId: 'STANDARD' });
+    this.send('PLACE_MAGNET', body);
   }
 
   sendRematch(): void {
@@ -670,6 +734,7 @@ export class RemoteMatchClient {
   }
 
   disconnect(preserveSavedRoom = false): void {
+    this.clearPlaceFallback();
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;

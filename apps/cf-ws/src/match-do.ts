@@ -1,6 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
 import { RedisKeys } from '@mrg/database/keys';
-import type { RoomSnapshotPayload } from '@mrg/shared';
+import type { WorkerKeyValueStore } from '@mrg/database/worker';
+import {
+  placeMagnetAndSimulate,
+  validatePlacement,
+  type MagnetVariantId,
+} from '@mrg/physics';
+import type {
+  MatchOverPayload,
+  RoomSnapshotPayload,
+  TurnSimulationPayload,
+} from '@mrg/shared';
 import { getRuntimeDeps, type Env } from './env.js';
 import { verifyJwt, type RoomTokenClaims } from './jwt.js';
 
@@ -9,6 +19,44 @@ const FALLBACK_WS_ORIGIN = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.worke
 const DRAG_MIN_INTERVAL_MS = 40;
 const EMOTE_MIN_INTERVAL_MS = 800;
 const ROOM_CACHE_MS = 5000;
+const ROOM_SIM_KEY_PREFIX = 'room:sim:';
+const ROOM_DRAG_KEY_PREFIX = 'room:drag:';
+const ROOM_OVER_KEY_PREFIX = 'room:over:';
+const MAGNET_VARIANTS: MagnetVariantId[] = [
+  'STANDARD',
+  'HEAVY_PULL',
+  'REPULSOR',
+  'MINI_LOW_PULL',
+];
+
+const roomSimKey = (roomId: string) => `${ROOM_SIM_KEY_PREFIX}${roomId}`;
+const roomDragKey = (roomId: string) => `${ROOM_DRAG_KEY_PREFIX}${roomId}`;
+const roomOverKey = (roomId: string) => `${ROOM_OVER_KEY_PREFIX}${roomId}`;
+
+async function withRoomLock<T>(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  fn: () => Promise<T>
+): Promise<T | null> {
+  const lockKey = RedisKeys.roomLock(roomId);
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (await store.acquireLock(lockKey, 3000)) {
+      try {
+        return await fn();
+      } finally {
+        await store.releaseLock(lockKey);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return null;
+}
+
+function parseVariant(value: unknown): MagnetVariantId {
+  return typeof value === 'string' && MAGNET_VARIANTS.includes(value as MagnetVariantId)
+    ? (value as MagnetVariantId)
+    : 'STANDARD';
+}
 
 type SocketRole = 'PLAYER' | 'SPECTATOR' | 'ANON';
 
@@ -352,6 +400,15 @@ export class MatchDO extends DurableObject<Env> {
         this.reject(ws, 'STALE_TURN');
         return;
       }
+      if (
+        room &&
+        session.authenticated &&
+        payload.active !== false &&
+        room.activePlayerId !== session.userId
+      ) {
+        this.reject(ws, 'NOT_YOUR_TURN');
+        return;
+      }
     }
 
     const seq = await this.nextSeq();
@@ -408,28 +465,135 @@ export class MatchDO extends DurableObject<Env> {
       this.reject(ws, 'SPECTATOR_CANNOT_PLACE');
       return;
     }
-
-    const room = await this.getRoomSnapshot();
-    if (!room) {
+    if (!this.roomId) {
       this.reject(ws, 'ROOM_STATE_UNAVAILABLE');
       return;
     }
-    if (room.phase !== 'PLAYING') {
-      this.reject(ws, 'MATCH_NOT_ACTIVE');
-      return;
-    }
-    if (room.activePlayerId !== session.userId) {
-      this.reject(ws, 'NOT_YOUR_TURN');
-      return;
-    }
-    if (msg.payload?.turn !== room.currentTurn) {
-      this.reject(ws, 'STALE_TURN');
+
+    const payload = msg.payload ?? {};
+    const { turn, xFp, yFp } = payload;
+    if (
+      typeof turn !== 'number' ||
+      typeof xFp !== 'number' ||
+      typeof yFp !== 'number' ||
+      !Number.isFinite(turn) ||
+      !Number.isFinite(xFp) ||
+      !Number.isFinite(yFp)
+    ) {
+      this.reject(ws, 'INVALID_PAYLOAD');
       return;
     }
 
-    // Phase 1 keeps REST authoritative for placement. The checks above prove
-    // the DO can gate input; Phase 2 will run simulation and broadcast result.
-    this.reject(ws, 'USE_HTTP_PLACE_UNTIL_PHASE_2');
+    const variantId = parseVariant(payload.variantId);
+    const deps = getRuntimeDeps(this.env, await this.getOrigin());
+    const roomId = this.roomId;
+
+    const outcome = await withRoomLock(deps.store, roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(roomId));
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+
+      if (room.phase !== 'PLAYING') {
+        return { error: 'MATCH_NOT_ACTIVE' as const, status: 400 as const };
+      }
+      if (room.activePlayerId !== session.userId) {
+        return { error: 'NOT_YOUR_TURN' as const, status: 403 as const };
+      }
+      if (turn !== room.currentTurn) {
+        return { error: 'STALE_TURN' as const, status: 409 as const };
+      }
+
+      const check = validatePlacement(room.worldState, { x: xFp, y: yFp }, variantId);
+      if (!check.valid) {
+        const reason = check.reason ?? 'INVALID_PLACEMENT';
+        return { error: reason, status: 400 as const };
+      }
+
+      const activeIdx = room.players.findIndex((p) => p.id === session.userId);
+      if (activeIdx < 0) {
+        return { error: 'PLAYER_NOT_IN_ROOM' as const, status: 403 as const };
+      }
+      const activePlayer = room.players[activeIdx];
+      activePlayer.remainingMagnets -= 1;
+
+      const simResult = placeMagnetAndSimulate(
+        room.worldState,
+        session.userId,
+        { x: xFp, y: yFp },
+        variantId
+      );
+
+      let pickedUpCount = 0;
+      for (const cluster of simResult.snappedClusters) {
+        pickedUpCount += cluster.length;
+      }
+      activePlayer.remainingMagnets += pickedUpCount;
+
+      const updatedCounts: Record<string, number> = {};
+      for (const player of room.players) {
+        updatedCounts[player.id] = player.remainingMagnets;
+      }
+
+      const simulation: TurnSimulationPayload = {
+        turn: room.currentTurn,
+        placedBy: session.userId,
+        placement: { xFp, yFp, variantId },
+        settledReason: simResult.settledReason,
+        totalTicks: simResult.totalTicks,
+        keyframes: simResult.keyframes,
+        snappedClusters: simResult.snappedClusters,
+        pickedUpCount,
+        updatedPlayerCounts: updatedCounts,
+      };
+
+      let matchOver: MatchOverPayload | null = null;
+      if (activePlayer.remainingMagnets <= 0) {
+        activePlayer.remainingMagnets = 0;
+        room.phase = 'FINISHED';
+        room.activePlayerId = null;
+        room.turnDeadlineMs = null;
+        matchOver = { winnerId: activePlayer.id, reason: 'EMPTY_HAND' };
+        await deps.store.set(roomOverKey(roomId), JSON.stringify(matchOver), 7200);
+      } else {
+        room.currentTurn += 1;
+        const nextPlayer = room.players[(activeIdx + 1) % room.players.length];
+        room.activePlayerId = nextPlayer.id;
+        room.turnDeadlineMs =
+          room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+      }
+
+      await Promise.all([
+        deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200),
+        deps.store.set(roomSimKey(roomId), JSON.stringify(simulation), 7200),
+        deps.store.del(roomDragKey(roomId)),
+      ]);
+
+      return { room, simulation, matchOver };
+    });
+
+    if (!outcome) {
+      this.reject(ws, 'ROOM_BUSY');
+      return;
+    }
+    if ('error' in outcome) {
+      this.reject(ws, String(outcome.error ?? 'ACTION_FAILED'));
+      return;
+    }
+
+    this.cachedRoom = outcome.room;
+    this.roomLoadedAt = Date.now();
+    const seq = await this.nextSeq();
+    this.broadcast(
+      'MATCH_UPDATE',
+      {
+        snapshot: outcome.room,
+        simulation: outcome.simulation,
+        matchOver: outcome.matchOver,
+        seq,
+        serverTs: Date.now(),
+      },
+      undefined
+    );
   }
 
   private async handleEmote(
