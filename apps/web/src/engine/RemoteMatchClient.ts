@@ -78,6 +78,7 @@ export class RemoteMatchClient {
   private lastDeadlineSeen: string | null = null;
   private lastConnectionsSeen = '';
   private lastRejoinSeen = '';
+  private lastMatchOver: MatchOverPayload | null = null;
   private matchOverEmitted = false;
   private pollInFlight = false;
   private placeInFlight = false;
@@ -98,6 +99,20 @@ export class RemoteMatchClient {
       .map(([id, deadline]) => `${id}:${deadline}`)
       .sort()
       .join('|');
+  }
+
+  /** Terminal lock: no later relay frame may put a finished match back in play. */
+  lockFinishedMatch(): void {
+    this.lastPhaseSeen = 'FINISHED';
+    this.matchOverEmitted = true;
+    this.relayShouldReconnect = false;
+    this.stopRelayReconnect();
+    this.stopRelayPing();
+    if (this.relayWs) {
+      this.relayWs.onclose = null;
+      this.relayWs.close();
+      this.relayWs = null;
+    }
   }
 
   private updateServerClock(sentAt: number, serverTs: number): void {
@@ -419,6 +434,7 @@ export class RemoteMatchClient {
     this.lastDeadlineSeen = null;
     this.lastConnectionsSeen = '';
     this.lastRejoinSeen = '';
+    this.lastMatchOver = null;
     this.matchOverEmitted = false;
     this.consecutivePollFailures = 0;
 
@@ -796,11 +812,18 @@ export class RemoteMatchClient {
       cb.onOpponentDrag(data.dragPreview);
     }
 
-    if (data.matchOver && !this.matchOverEmitted) {
+    if (data.matchOver) this.lastMatchOver = data.matchOver;
+
+    // A relay RESUME_SNAPSHOT can omit matchOver while REST state still has it.
+    // Keep the last authoritative result so a finished room always terminates.
+    const terminalResult =
+      data.matchOver ?? (snap.phase === 'FINISHED' ? this.lastMatchOver : null);
+    if (terminalResult && !this.matchOverEmitted) {
       this.matchOverEmitted = true;
-      cb.onMatchOver(data.matchOver);
+      cb.onMatchOver(terminalResult);
     } else if (snap.phase === 'PLAYING') {
       this.matchOverEmitted = false;
+      this.lastMatchOver = null;
     }
 
     if (snap.phase === 'FINISHED') {
