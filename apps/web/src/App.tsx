@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_OFFLINE_CONFIG,
   PLAYER_COLORS,
+  type MatchOverPayload,
   type PlayerSlot,
   type RoomConfig,
   type RoomSnapshotPayload,
@@ -67,6 +68,7 @@ export const App: React.FC = () => {
   const [inMatchMode, setInMatchMode] = useState<'NONE' | 'OFFLINE' | 'ONLINE'>('NONE');
   const [showOfflineSetup, setShowOfflineSetup] = useState(false);
   const [showPauseModal, setShowPauseModal] = useState(false);
+  const [showForfeitConfirm, setShowForfeitConfirm] = useState(false);
   const [drawRopeMode, setDrawRopeMode] = useState(false);
 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
@@ -111,6 +113,7 @@ export const App: React.FC = () => {
 
   const [remoteSnap, setRemoteSnap] = useState<RoomSnapshotPayload | null>(null);
   const [remoteWinnerId, setRemoteWinnerId] = useState<string | null>(null);
+  const [remoteMatchReason, setRemoteMatchReason] = useState<MatchOverPayload['reason'] | null>(null);
   const [remoteDrag, setRemoteDrag] = useState<{
     playerId: string;
     xFp: number;
@@ -228,8 +231,10 @@ export const App: React.FC = () => {
       interpolatorRef.current = new KeyframeInterpolator();
       juiceRef.current.reset();
       setRemoteWinnerId(null);
+      setRemoteMatchReason(null);
       setRemoteDrag(null);
       setShowPauseModal(false);
+      setShowForfeitConfirm(false);
 
       remoteClientRef.current!.connectWebSocket(
         wsUrl,
@@ -338,6 +343,7 @@ export const App: React.FC = () => {
         onOpponentDrag: (drag) => setRemoteDrag(drag.active ? drag : null),
         onMatchOver: (over) => {
           setRemoteWinnerId(over.winnerId);
+          setRemoteMatchReason(over.reason);
           soundEngine.playVictory();
           triggerHaptic('WIN');
           const didWin = over.winnerId === remoteClientRef.current?.userId;
@@ -963,9 +969,18 @@ export const App: React.FC = () => {
       remoteSnap.players.findIndex((p) => p.id === remoteSnap.activePlayerId)
     );
     const activeOnlinePlayer = remoteSnap.players[activeIdx];
+    const turnPaused =
+      remoteSnap.phase === 'PLAYING' &&
+      remoteSnap.config.turnTimerSec > 0 &&
+      !activeOnlinePlayer?.connected;
+    const connectionBanner = turnPaused
+      ? `Turn paused — waiting for ${activeOnlinePlayer?.name ?? 'player'} to reconnect.`
+      : null;
     const winnerPlayer = remoteWinnerId
       ? remoteSnap.players.find((p) => p.id === remoteWinnerId)
       : null;
+    const loserPlayer = remoteSnap.players.find((p) => p.id !== remoteWinnerId);
+    const didWinOnline = Boolean(remoteWinnerId && remoteWinnerId === myId);
 
     return (
       <div className="mrg-match-shell">
@@ -974,8 +989,9 @@ export const App: React.FC = () => {
           activePlayerIndex={activeIdx}
           totalMagnets={remoteSnap.config.magnetsPerPlayer}
           turnLabel={isMyTurn ? 'YOUR TURN' : `${activeOnlinePlayer?.name ?? 'OPPONENT'}'S TURN`}
-          timerSec={onlineTimerSec}
-          statusBanner={statusBanner}
+          timerSec={turnPaused ? null : onlineTimerSec}
+          turnPaused={turnPaused}
+          statusBanner={connectionBanner ?? statusBanner}
           footerLabel={`Online — ${remoteSnap.config.ropeSize} Arena — Classic Rules`}
           latencyMs={relayRttMs}
           canSlowMo={false}
@@ -992,7 +1008,7 @@ export const App: React.FC = () => {
           juiceAnimator={juiceRef.current}
           activePlayerColor={activeOnlinePlayer?.color ?? '#c89b54'}
           activePlayerIndex={activeIdx}
-          canInteract={Boolean(isMyTurn)}
+          canInteract={Boolean(isMyTurn && !turnPaused)}
           opponentDrag={remoteDrag}
           players={remoteSnap.players}
           playerColors={playerColors}
@@ -1029,7 +1045,7 @@ export const App: React.FC = () => {
           onCollectionComplete={forceUpdate}
         />
 
-        {showPauseModal && (
+        {showPauseModal && !showForfeitConfirm && (
           <div
             style={{
               position: 'absolute',
@@ -1044,6 +1060,9 @@ export const App: React.FC = () => {
           >
             <div className="parchment-card" style={{ width: '100%', maxWidth: '320px', padding: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <h3>ONLINE MATCH</h3>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#6b4f31', lineHeight: 1.45 }}>
+                Exit temporarily and rejoin later, or forfeit to end the match.
+              </p>
               <button type="button" className="btn-gold" onClick={() => setShowPauseModal(false)}>
                 RESUME
               </button>
@@ -1051,13 +1070,63 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn-cream"
                 onClick={() => {
-                  remoteClientRef.current?.disconnect();
+                  remoteClientRef.current?.exitToHub();
                   setRemoteSnap(null);
                   setShowPauseModal(false);
                   setInMatchMode('NONE');
                 }}
               >
-                LEAVE MATCH
+                EXIT TO HUB (CAN REJOIN)
+              </button>
+              <button
+                type="button"
+                className="btn-copper"
+                onClick={() => setShowForfeitConfirm(true)}
+              >
+                LEAVE &amp; FORFEIT
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showPauseModal && showForfeitConfirm && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 41,
+              background: 'rgba(18, 10, 5, 0.82)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px',
+            }}
+          >
+            <div className="parchment-card" style={{ width: '100%', maxWidth: '320px', padding: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <h3>FORFEIT MATCH?</h3>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#7d2b1b', lineHeight: 1.45 }}>
+                This ends the match now and gives the win to your opponent. You cannot rejoin this match.
+              </p>
+              <button
+                type="button"
+                className="btn-cream"
+                onClick={() => setShowForfeitConfirm(false)}
+              >
+                NO, GO BACK
+              </button>
+              <button
+                type="button"
+                className="btn-copper"
+                onClick={() => {
+                  const client = remoteClientRef.current;
+                  setRemoteSnap(null);
+                  setShowPauseModal(false);
+                  setShowForfeitConfirm(false);
+                  setInMatchMode('NONE');
+                  if (client) void client.leaveMatch();
+                }}
+              >
+                YES, FORFEIT
               </button>
             </div>
           </div>
@@ -1069,7 +1138,7 @@ export const App: React.FC = () => {
               position: 'absolute',
               inset: 0,
               zIndex: 45,
-              background: 'rgba(18, 10, 5, 0.78)',
+              background: 'rgba(18, 10, 5, 0.82)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1077,15 +1146,33 @@ export const App: React.FC = () => {
             }}
           >
             <div className="parchment-card" style={{ padding: '24px', maxWidth: '340px', width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <h2 style={{ fontFamily: "'Cinzel', Georgia, serif" }}>{winnerPlayer.name} Wins!</h2>
-              <button type="button" className="btn-copper" onClick={() => remoteClientRef.current?.sendRematch()}>
-                REMATCH
-              </button>
+              <div style={{ fontSize: '2.4rem', lineHeight: 1 }}>
+                {didWinOnline ? '🏆' : remoteMatchReason === 'OPPONENT_FORFEIT' ? '🚪' : '🧲'}
+              </div>
+              <h2 style={{ fontFamily: "'Cinzel', Georgia, serif", margin: 0 }}>
+                {didWinOnline ? 'You Win!' : `${winnerPlayer.name} Wins!`}
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#6b4f31', lineHeight: 1.5 }}>
+                {remoteMatchReason === 'OPPONENT_FORFEIT'
+                  ? didWinOnline
+                    ? `${loserPlayer?.name ?? 'Opponent'} left the match. You win by forfeit.`
+                    : 'You left this match. It is finished and cannot be rejoined.'
+                  : 'All magnets placed — clean finish.'}
+              </p>
+              {didWinOnline && (
+                <button
+                  type="button"
+                  className="btn-copper"
+                  onClick={() => remoteClientRef.current?.sendRematch()}
+                >
+                  REMATCH
+                </button>
+              )}
               <button
                 type="button"
                 className="btn-cream"
                 onClick={() => {
-                  remoteClientRef.current?.disconnect();
+                  remoteClientRef.current?.exitToHub();
                   setRemoteSnap(null);
                   setInMatchMode('NONE');
                 }}
@@ -1171,7 +1258,7 @@ export const App: React.FC = () => {
               snapshot={remoteSnap}
               myUserId={remoteClientRef.current.userId ?? ''}
               onBack={() => {
-                remoteClientRef.current?.disconnect();
+                if (remoteClientRef.current) void remoteClientRef.current.leaveLobby();
                 setRemoteSnap(null);
               }}
               onToggleReady={(r) => remoteClientRef.current?.sendReady(r)}

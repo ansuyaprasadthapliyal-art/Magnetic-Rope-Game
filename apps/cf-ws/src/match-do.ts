@@ -33,6 +33,22 @@ const MAGNET_VARIANTS: MagnetVariantId[] = [
 const roomSimKey = (roomId: string) => `${ROOM_SIM_KEY_PREFIX}${roomId}`;
 const roomDragKey = (roomId: string) => `${ROOM_DRAG_KEY_PREFIX}${roomId}`;
 const roomOverKey = (roomId: string) => `${ROOM_OVER_KEY_PREFIX}${roomId}`;
+const roomHeartbeatKey = (roomId: string, userId: string) => `room:hb:${roomId}:${userId}`;
+
+async function nextTurnDeadlineMs(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  room: RoomSnapshotPayload,
+  nextPlayerId: string | null,
+  requesterId: string
+): Promise<number | null> {
+  if (!nextPlayerId || room.config.turnTimerSec <= 0) return null;
+  if (nextPlayerId !== requesterId) {
+    const heartbeat = await store.get(roomHeartbeatKey(roomId, nextPlayerId));
+    if (!heartbeat) return null;
+  }
+  return Date.now() + room.config.turnTimerSec * 1000;
+}
 
 async function withRoomLock<T>(
   store: WorkerKeyValueStore,
@@ -616,8 +632,13 @@ export class MatchDO extends DurableObject<Env> {
         room.currentTurn += 1;
         const nextPlayer = room.players[(activeIdx + 1) % room.players.length];
         room.activePlayerId = nextPlayer.id;
-        room.turnDeadlineMs =
-          room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+        room.turnDeadlineMs = await nextTurnDeadlineMs(
+          deps.store,
+          roomId,
+          room,
+          nextPlayer.id,
+          session.userId
+        );
       }
 
       await Promise.all([

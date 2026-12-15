@@ -75,6 +75,8 @@ export class RemoteMatchClient {
   private lastPhaseSeen: string | null = null;
   private lastPlayersSeen = 0;
   private lastReadyMaskSeen = '';
+  private lastDeadlineSeen: string | null = null;
+  private lastConnectionsSeen = '';
   private matchOverEmitted = false;
   private pollInFlight = false;
   private placeInFlight = false;
@@ -404,6 +406,10 @@ export class RemoteMatchClient {
     this.relaySessionId = null;
     this.lastTurnSeen = 0;
     this.lastPhaseSeen = null;
+    this.lastPlayersSeen = 0;
+    this.lastReadyMaskSeen = '';
+    this.lastDeadlineSeen = null;
+    this.lastConnectionsSeen = '';
     this.matchOverEmitted = false;
     this.consecutivePollFailures = 0;
 
@@ -417,9 +423,14 @@ export class RemoteMatchClient {
     }
 
     if (initialInfo?.snapshot) {
-      this.lastPhaseSeen = initialInfo.snapshot.phase;
-      this.lastTurnSeen = initialInfo.snapshot.currentTurn;
-      cb.onSnapshot(initialInfo.snapshot);
+      const snap = initialInfo.snapshot;
+      this.lastPhaseSeen = snap.phase;
+      this.lastTurnSeen = snap.currentTurn;
+      this.lastPlayersSeen = snap.players.length;
+      this.lastReadyMaskSeen = snap.players.map((p) => (p.ready ? '1' : '0')).join('');
+      this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
+      this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
+      cb.onSnapshot(snap);
     }
 
     const isLocalWs =
@@ -680,6 +691,8 @@ export class RemoteMatchClient {
     if (this.lastTurnSeen > 0) params.set('sinceTurn', String(this.lastTurnSeen));
     if (this.lastPlayersSeen > 0) params.set('sincePlayers', String(this.lastPlayersSeen));
     if (this.lastReadyMaskSeen) params.set('sinceReady', this.lastReadyMaskSeen);
+    if (this.lastDeadlineSeen) params.set('sinceDeadline', this.lastDeadlineSeen);
+    if (this.lastConnectionsSeen) params.set('sinceConnections', this.lastConnectionsSeen);
 
     try {
       const res = await fetch(
@@ -763,6 +776,8 @@ export class RemoteMatchClient {
     this.lastTurnSeen = snap.currentTurn;
     this.lastPlayersSeen = snap.players.length;
     this.lastReadyMaskSeen = snap.players.map((p) => (p.ready ? '1' : '0')).join('');
+    this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
+    this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
     cb.onSnapshot(snap);
 
     if (data.dragPreview && data.dragPreview.playerId !== this.userId) {
@@ -952,6 +967,23 @@ export class RemoteMatchClient {
     this.send('REQUEST_REMATCH', {});
   }
 
+  /** Temporary exit. Keeps the saved room so a reload can rejoin mid-match. */
+  exitToHub(): void {
+    this.disconnect(true);
+  }
+
+  /** Leaving a lobby removes the player from that lobby. */
+  async leaveLobby(): Promise<void> {
+    await this.postRoomAction('leave', {});
+    this.disconnect(false);
+  }
+
+  /** Explicit leave during a match: forfeit and finish the room. */
+  async leaveMatch(): Promise<void> {
+    await this.postRoomAction('leave', { forfeit: true });
+    this.disconnect(false);
+  }
+
   disconnect(preserveSavedRoom = false): void {
     this.clearPlaceFallback();
     this.stopRelayPing();
@@ -974,14 +1006,6 @@ export class RemoteMatchClient {
     }
     if (!preserveSavedRoom) {
       this.clearSavedActiveRoom();
-      if (this.useHttpTransport && this.activeRoomId && this.activeRoomToken) {
-        const roomId = this.activeRoomId;
-        const token = this.activeRoomToken;
-        void fetch(`${this.apiBase}/v1/rooms/id/${roomId}/leave`, {
-          method: 'POST',
-          headers: { 'x-room-token': token },
-        }).catch(() => {});
-      }
     }
     this.useHttpTransport = false;
     this.activeRoomId = null;

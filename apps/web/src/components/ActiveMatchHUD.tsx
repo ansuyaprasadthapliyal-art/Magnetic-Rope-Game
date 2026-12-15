@@ -7,6 +7,7 @@ interface ActiveMatchHUDProps {
   totalMagnets: number;
   turnLabel: string;
   timerSec?: number | null;
+  turnPaused?: boolean;
   statusBanner: string | null;
   footerLabel: string;
   latencyMs?: number | null;
@@ -28,6 +29,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   totalMagnets,
   turnLabel,
   timerSec,
+  turnPaused = false,
   statusBanner,
   footerLabel,
   latencyMs,
@@ -104,7 +106,12 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
               boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
             }}
           >
-            {turnLabel} {timerSec !== null && timerSec !== undefined ? `⏱ ${timerSec}` : ''}
+            {turnLabel}{' '}
+            {turnPaused
+              ? '⏸ PAUSED'
+              : timerSec !== null && timerSec !== undefined
+                ? `⏱ ${timerSec}`
+                : ''}
           </div>
 
           {/* Bronze Player VS Bar */}
@@ -245,7 +252,8 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
                     fontWeight: 700,
                     color: statusBanner.startsWith('Rejected')
                       ? '#ffd6cf'
-                      : statusBanner.startsWith('SNAP')
+                      : statusBanner.startsWith('SNAP') ||
+                          statusBanner.startsWith('Turn paused')
                         ? '#facc15'
                         : '#f7efe2',
                     background: statusBanner.startsWith('Rejected')

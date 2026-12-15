@@ -67,6 +67,40 @@ const roomEmoteKey = (roomId: string) => `room:emote:${roomId}`;
 const roomOverKey = (roomId: string) => `room:over:${roomId}`;
 const roomHeartbeatKey = (roomId: string, userId: string) => `room:hb:${roomId}:${userId}`;
 
+async function applyLiveConnectionFlags(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  room: RoomSnapshotPayload,
+  requesterId: string
+): Promise<void> {
+  const flags = await Promise.all(
+    room.players.map((player) =>
+      player.id === requesterId
+        ? Promise.resolve('1')
+        : store.get(roomHeartbeatKey(roomId, player.id))
+    )
+  );
+  room.players = room.players.map((player, idx) => ({
+    ...player,
+    connected: Boolean(flags[idx]),
+  }));
+}
+
+async function nextTurnDeadlineMs(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  room: RoomSnapshotPayload,
+  nextPlayerId: string | null,
+  requesterId: string
+): Promise<number | null> {
+  if (!nextPlayerId || room.config.turnTimerSec <= 0) return null;
+  if (nextPlayerId !== requesterId) {
+    const heartbeat = await store.get(roomHeartbeatKey(roomId, nextPlayerId));
+    if (!heartbeat) return null;
+  }
+  return Date.now() + room.config.turnTimerSec * 1000;
+}
+
 export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post('/v1/rooms', async (c) => {
     const deps = getRuntimeDeps(c.env, c.req.url);
@@ -245,79 +279,122 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
     }
 
-    const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+    const roomId = claims.roomId;
+    // This poller is live by definition. Refresh its heartbeat first so the
+    // connection mask and the active-player pause check see it immediately.
+    await deps.store.set(roomHeartbeatKey(roomId, claims.sub), '1', 10);
+
+    const rawState = await deps.store.get(RedisKeys.roomState(roomId));
     if (!rawState) {
       return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
     }
 
-    const snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
-    let turnAutoAdvanced = false;
-    if (
-      snapshot.phase === 'PLAYING' &&
-      snapshot.turnDeadlineMs &&
-      snapshot.players.length >= 2 &&
-      Date.now() > snapshot.turnDeadlineMs + 2500
-    ) {
-      const updated = await withRoomLock(deps.store, claims.roomId, async () => {
-        const freshRaw = await deps.store.get(RedisKeys.roomState(claims.roomId));
-        if (!freshRaw) return snapshot;
-        const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
-        if (
-          room.phase === 'PLAYING' &&
-          room.turnDeadlineMs &&
-          room.players.length >= 2 &&
-          Date.now() > room.turnDeadlineMs + 2500
-        ) {
+    let snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
+    await applyLiveConnectionFlags(deps.store, roomId, snapshot, claims.sub);
+
+    let stateChanged = false;
+    if (snapshot.phase === 'PLAYING' && snapshot.config.turnTimerSec > 0) {
+      const active = snapshot.players.find((p) => p.id === snapshot.activePlayerId);
+      const activeOffline = Boolean(snapshot.activePlayerId) && !active?.connected;
+
+      if (activeOffline && snapshot.turnDeadlineMs !== null) {
+        // Never burn a turn while its owner has no network. Pause instead and
+        // give the full timer back when they reconnect.
+        const updated = await withRoomLock(deps.store, roomId, async () => {
+          const freshRaw = await deps.store.get(RedisKeys.roomState(roomId));
+          if (!freshRaw) return null;
+          const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
+          if (room.phase !== 'PLAYING' || room.turnDeadlineMs === null) return room;
+          room.turnDeadlineMs = null;
+          await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
+          return room;
+        });
+        if (updated) {
+          snapshot = updated;
+          await applyLiveConnectionFlags(deps.store, roomId, snapshot, claims.sub);
+          stateChanged = true;
+        }
+      } else if (!activeOffline && snapshot.turnDeadlineMs === null) {
+        // A live active player with a configured timer means the turn was
+        // paused by the branch above. Restore a fresh deadline.
+        const updated = await withRoomLock(deps.store, roomId, async () => {
+          const freshRaw = await deps.store.get(RedisKeys.roomState(roomId));
+          if (!freshRaw) return null;
+          const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
+          if (room.phase !== 'PLAYING' || room.turnDeadlineMs !== null) return room;
+          room.turnDeadlineMs = Date.now() + room.config.turnTimerSec * 1000;
+          await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
+          return room;
+        });
+        if (updated) {
+          snapshot = updated;
+          await applyLiveConnectionFlags(deps.store, roomId, snapshot, claims.sub);
+          stateChanged = true;
+        }
+      } else if (
+        !activeOffline &&
+        snapshot.turnDeadlineMs &&
+        snapshot.players.length >= 2 &&
+        Date.now() > snapshot.turnDeadlineMs + 2500
+      ) {
+        const updated = await withRoomLock(deps.store, roomId, async () => {
+          const freshRaw = await deps.store.get(RedisKeys.roomState(roomId));
+          if (!freshRaw) return snapshot;
+          const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
+          await applyLiveConnectionFlags(deps.store, roomId, room, claims.sub);
+          const freshActive = room.players.find((p) => p.id === room.activePlayerId);
+          if (
+            room.phase !== 'PLAYING' ||
+            !room.turnDeadlineMs ||
+            room.players.length < 2 ||
+            !freshActive?.connected ||
+            Date.now() <= room.turnDeadlineMs + 2500
+          ) {
+            return room;
+          }
           const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
           const nextPlayer = room.players[(curIdx + 1) % room.players.length];
           room.currentTurn += 1;
           room.activePlayerId = nextPlayer.id;
-          room.turnDeadlineMs =
-            room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
-          await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
-          turnAutoAdvanced = true;
+          room.turnDeadlineMs = await nextTurnDeadlineMs(
+            deps.store,
+            roomId,
+            room,
+            nextPlayer.id,
+            claims.sub
+          );
+          await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
+          return room;
+        });
+        if (updated) {
+          snapshot = updated;
+          stateChanged = true;
         }
-        return room;
-      });
-      if (updated) {
-        Object.assign(snapshot, updated);
       }
     }
 
     const readyMask = snapshot.players.map((p) => (p.ready ? '1' : '0')).join('');
+    const connectionMask = snapshot.players.map((p) => (p.connected ? '1' : '0')).join('');
+    const deadlineKey = snapshot.turnDeadlineMs === null ? 'paused' : String(snapshot.turnDeadlineMs);
     if (
-      !turnAutoAdvanced &&
+      !stateChanged &&
       c.req.query('sincePhase') === snapshot.phase &&
       c.req.query('sinceTurn') === String(snapshot.currentTurn) &&
       c.req.query('sincePlayers') === String(snapshot.players.length) &&
-      c.req.query('sinceReady') === readyMask
+      c.req.query('sinceReady') === readyMask &&
+      c.req.query('sinceDeadline') === deadlineKey &&
+      c.req.query('sinceConnections') === connectionMask
     ) {
-      c.executionCtx.waitUntil(
-        deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10).catch(() => {})
-      );
       c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
       return c.body(null, 204);
     }
 
     const [simRaw, dragRaw, emoteRaw, overRaw] = await Promise.all([
-      deps.store.get(roomSimKey(claims.roomId)),
-      deps.store.get(roomDragKey(claims.roomId)),
-      deps.store.get(roomEmoteKey(claims.roomId)),
-      deps.store.get(roomOverKey(claims.roomId)),
-      deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10),
+      deps.store.get(roomSimKey(roomId)),
+      deps.store.get(roomDragKey(roomId)),
+      deps.store.get(roomEmoteKey(roomId)),
+      deps.store.get(roomOverKey(roomId)),
     ]);
-
-    if (snapshot.players.length > 0) {
-      const heartbeats = await Promise.all(
-        snapshot.players.map((p) =>
-          p.id === claims.sub ? Promise.resolve('1') : deps.store.get(roomHeartbeatKey(claims.roomId, p.id))
-        )
-      );
-      snapshot.players = snapshot.players.map((p, idx) => ({
-        ...p,
-        connected: Boolean(heartbeats[idx]),
-      }));
-    }
 
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({
@@ -525,8 +602,13 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         room.currentTurn += 1;
         const nextPlayer = room.players[(activeIdx + 1) % room.players.length];
         room.activePlayerId = nextPlayer.id;
-        room.turnDeadlineMs =
-          room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+        room.turnDeadlineMs = await nextTurnDeadlineMs(
+          deps.store,
+          claims.roomId,
+          room,
+          nextPlayer.id,
+          claims.sub
+        );
       }
 
       await Promise.all([
@@ -598,8 +680,13 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       room.phase = 'PLAYING';
       room.currentTurn = 1;
       room.activePlayerId = room.players[0]?.id ?? null;
-      room.turnDeadlineMs =
-        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
+      room.turnDeadlineMs = await nextTurnDeadlineMs(
+        deps.store,
+        claims.roomId,
+        room,
+        room.activePlayerId,
+        claims.sub
+      );
       room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
       for (const p of room.players) {
         p.remainingMagnets = room.config.magnetsPerPlayer;
@@ -623,23 +710,48 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
     }
 
+    const body = (await c.req.json().catch(() => ({}))) as { forfeit?: boolean };
+    const forfeit = body.forfeit === true;
+    let matchOver: MatchOverPayload | null = null;
+
     await withRoomLock(deps.store, claims.roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
       if (!rawState) return;
       const room = JSON.parse(rawState) as RoomSnapshotPayload;
+
       if (room.phase === 'LOBBY') {
         room.players = room.players.filter((p) => p.id !== claims.sub);
         if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
           room.players[0].isHost = true;
           room.players[0].ready = true;
         }
+      } else if (forfeit && room.phase === 'PLAYING') {
+        // Explicit leave is a forfeit, not a temporary disconnect. The room
+        // becomes FINISHED so the remaining player gets the win immediately.
+        const opponent = room.players.find((p) => p.id !== claims.sub && !p.isBot);
+        room.phase = 'FINISHED';
+        room.activePlayerId = null;
+        room.turnDeadlineMs = null;
+        matchOver = {
+          winnerId: opponent?.id ?? claims.sub,
+          reason: 'OPPONENT_FORFEIT',
+        };
+        await deps.store.set(
+          roomOverKey(claims.roomId),
+          JSON.stringify(matchOver),
+          7200
+        );
+        const leaver = room.players.find((p) => p.id === claims.sub);
+        if (leaver) leaver.connected = false;
       } else {
         const p = room.players.find((pl) => pl.id === claims.sub);
         if (p) p.connected = false;
       }
+
       await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
     });
+
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return c.json({ ok: true });
+    return c.json({ ok: true, matchOver });
   });
 }
