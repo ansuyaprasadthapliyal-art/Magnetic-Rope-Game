@@ -404,8 +404,10 @@ export class RemoteMatchClient {
     window.addEventListener('online', this.onlineListener);
     document.addEventListener('visibilitychange', this.visibilityListener);
 
+    // Keep the lobby on REST polling only. The authenticated relay creates
+    // the Durable Object, so wait until the match is actually PLAYING before
+    // opening it and locking in the region chosen by the Worker.
     void this.pollRoomState();
-    this.connectRelayWs();
     this.pollTimer = window.setInterval(() => {
       void this.pollRoomState();
     }, 450);
@@ -609,6 +611,16 @@ export class RemoteMatchClient {
       cb.onMatchOver(data.matchOver);
     } else if (snap.phase === 'PLAYING') {
       this.matchOverEmitted = false;
+    }
+
+    if (
+      snap.phase === 'PLAYING' &&
+      this.useHttpTransport &&
+      !this.relayWs &&
+      this.activeRoomId &&
+      this.activeRoomToken
+    ) {
+      this.connectRelayWs();
     }
   }
 

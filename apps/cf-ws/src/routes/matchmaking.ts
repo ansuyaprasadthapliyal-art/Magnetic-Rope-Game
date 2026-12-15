@@ -4,6 +4,10 @@ import { createInitialWorldState, type RopeSize } from '@mrg/physics';
 import { PLAYER_COLORS, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
+import {
+  prepareMatchmakingRoomLocationHint,
+  rememberMatchmakingRegion,
+} from '../region.js';
 
 export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post('/v1/matchmaking/enqueue', async (c) => {
@@ -28,6 +32,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
     const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
     const mmr: number = myProfile.mmr ?? 1000;
     const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
+    const myRegionHint = await rememberMatchmakingRegion(deps.store, claims.sub, c.req.raw);
 
     const candidates = await deps.store.zrangeByScore(queueKey, -100000, 100000);
     let opponentId: string | undefined;
@@ -56,6 +61,12 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
       const oppAvatarUrl: string | null = oppProfile.avatarUrl ?? null;
 
       const roomId = crypto.randomUUID();
+      await prepareMatchmakingRoomLocationHint(
+        deps.store,
+        roomId,
+        [opponentId, claims.sub],
+        c.req.raw
+      );
       const config: RoomConfig = {
         ropeSize,
         surface: 'FELT',
@@ -169,6 +180,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
         ropeSize,
         username: claims.username,
         mmr,
+        regionHint: myRegionHint,
         enqueuedAt: Date.now(),
       }),
       45

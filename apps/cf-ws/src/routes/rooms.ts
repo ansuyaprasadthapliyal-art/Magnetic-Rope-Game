@@ -16,6 +16,7 @@ import {
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
+import { prepareRoomLocationHint, rememberPlayerRegion } from '../region.js';
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -91,6 +92,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
     const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
     const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
+    await rememberPlayerRegion(deps.store, roomId, claims.sub, c.req.raw);
 
     const initialSnapshot: RoomSnapshotPayload = {
       roomId,
@@ -170,6 +172,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
       const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
       const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
+      await rememberPlayerRegion(deps.store, roomId, claims.sub, c.req.raw);
 
       if (existing) {
         existing.connected = true;
@@ -421,6 +424,15 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       for (const p of room.players) {
         p.remainingMagnets = room.config.magnetsPerPlayer;
       }
+
+      // The relay DO is first created when clients connect after this start
+      // response. Pick its home from both players before that happens.
+      await prepareRoomLocationHint(
+        deps.store,
+        claims.roomId,
+        room.players.map((p) => p.id),
+        c.req.raw
+      );
 
       await Promise.all([
         deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),

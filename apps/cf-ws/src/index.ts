@@ -6,6 +6,8 @@ import { registerWorkerHoneypotAndGuard } from './routes/honeypot.js';
 import { registerWorkerMatchmakingRoutes } from './routes/matchmaking.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
 import { registerWorkerRoomRoutes } from './routes/rooms.js';
+import { getRuntimeDeps } from './env.js';
+import { getRequestGeo, hintForGeo, readRoomLocationHint } from './region.js';
 
 // The deployment binding is still named ROOM_RELAY, so exporting MatchDO
 // under the old class name avoids a Durable Object migration in production.
@@ -49,6 +51,16 @@ app.get('/health', (c) =>
   })
 );
 
+app.get('/v1/region', (c) => {
+  const geo = getRequestGeo(c.req.raw);
+  return c.json({
+    country: geo?.country ?? null,
+    region: geo?.region ?? null,
+    continent: geo?.continent ?? null,
+    locationHint: hintForGeo(geo),
+  });
+});
+
 registerWorkerHoneypotAndGuard(app);
 registerWorkerAuthRoutes(app);
 registerWorkerRoomRoutes(app);
@@ -61,7 +73,11 @@ export default {
     const wsMatch = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,64})$/);
     if (wsMatch) {
       const roomId = wsMatch[1];
-      const stub = env.ROOM_RELAY.getByName(roomId);
+      const deps = getRuntimeDeps(env, request.url);
+      const locationHint = await readRoomLocationHint(deps.store, roomId, request);
+      const stub = locationHint
+        ? env.ROOM_RELAY.getByName(roomId, { locationHint })
+        : env.ROOM_RELAY.getByName(roomId);
       return stub.fetch(request);
     }
 
