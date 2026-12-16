@@ -972,6 +972,10 @@ export const App: React.FC = () => {
   // a delayed snapshot can never return either device to a finished board.
   if (inMatchMode === 'ONLINE' && (onlineResult || remoteSnap?.phase === 'FINISHED')) {
     const myId = remoteClientRef.current?.userId ?? null;
+    const opponent = (remoteSnap?.players ?? []).find(
+      (p) => p.id !== myId && !p.isBot
+    );
+    const opponentGone = Boolean(opponent && !opponent.connected);
     const exitFinishedMatch = () => {
       remoteClientRef.current?.disconnect();
       setOnlineResult(null);
@@ -987,7 +991,14 @@ export const App: React.FC = () => {
         players={remoteSnap?.players ?? []}
         myUserId={myId}
         pending={!onlineResult}
+        rematchDisabled={opponentGone}
+        rematchNote={
+          opponentGone
+            ? 'Your opponent has left the arena, so a rematch cannot start.'
+            : null
+        }
         onRematch={() => {
+          if (opponentGone) return;
           // Keep the result visible until the server confirms the new STARTING
           // round. A failed request therefore cannot drop the player to a board.
           setStartReadyPending(false);

@@ -687,10 +687,25 @@ only for durable storage and fallback.
 That gives the lowest possible perceived lag globally while staying within
 the $0-extra-subscription stack.
 
-This multiplayer plan has not been implemented yet. The earlier localhost work
-only fixed the React hook crash and the localhost API-base issue.
+IMPLEMENTATION STATUS (updated)
 
-Recommended next step:
+Phases 1-10 are live on Cloudflare: authenticated authoritative MatchDO,
+WebSocket placement with REST fallback, optimistic feedback + latency HUD,
+server-clock turns, region-aware DO placement, reconnect/resume with delta
+replay, paused offline turns + explicit forfeit, 90s rejoin grace, locked
+finished matches + premium full-bleed redesign, and server-authoritative
+forfeit with an in-match update prompt.
 
-Start with Phase 1: upgrade RoomRelayDO into an authenticated authoritative
-MatchDO.
+Phases 11-14 are live too: authoritative STARTING/READY intro (player photos,
+10s server-clock countdown, READY on both devices, auto-ready at 1 second,
+Durable Object alarm so background tabs still start), plus exception
+hardening (stale-round READY rejection, double-tap dedupe, reload restore,
+quick-match cancel forfeit, rematch guard when the opponent left, stale relay
+frame rejection via matchSeq, solo-start guard, clock-skew-proof countdown).
+
+Remaining before growth features: two-device retest of forfeit + the new READY
+intro on production.
+
+Recommended next step after that: Phase 15 growth loop (daily missions +
+streak rewards, friends leaderboard + rematch streak, shareable result card,
+cosmetic skins, replays/spectator, ranked seasons).

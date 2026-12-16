@@ -92,7 +92,27 @@ describe('MRG Control Plane REST API', () => {
       headers: { 'x-room-token': roomData.roomToken },
     });
     expect(startRes.statusCode).toBe(200);
-    expect(startRes.json().snapshot.phase).toBe('PLAYING');
+    expect(startRes.json().snapshot.phase).toBe('STARTING');
+    const startRoundId = startRes.json().snapshot.startRoundId;
+
+    // 4c. Both players tap READY in the authoritative intro.
+    const readyMe = await app.inject({
+      method: 'POST',
+      url: `/v1/rooms/id/${roomData.roomId}/match-ready`,
+      headers: { 'x-room-token': roomData.roomToken },
+      payload: { ready: true, startRoundId },
+    });
+    expect(readyMe.statusCode).toBe(200);
+    expect(readyMe.json().snapshot.phase).toBe('STARTING');
+
+    const readyOpponent = await app.inject({
+      method: 'POST',
+      url: `/v1/rooms/id/${roomData.roomId}/match-ready`,
+      headers: { 'x-room-token': guestRoomToken },
+      payload: { ready: true, startRoundId },
+    });
+    expect(readyOpponent.statusCode).toBe(200);
+    expect(readyOpponent.json().snapshot.phase).toBe('PLAYING');
 
     const placeRes = await app.inject({
       method: 'POST',

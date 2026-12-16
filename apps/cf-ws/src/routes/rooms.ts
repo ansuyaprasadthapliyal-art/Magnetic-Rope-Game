@@ -11,7 +11,7 @@ import {
   PLAYER_COLORS,
   applyStartReady,
   beginMatchStart,
-  clearMatchStartFields,
+  cancelMatchStart,
   computeSyncStateHash,
   enforceStartDeadline,
   startReadyKey,
@@ -893,6 +893,16 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       if (room.phase !== 'FINISHED') {
         return { error: 'REMATCH_NOT_AVAILABLE' as const, status: 409 as const };
       }
+
+      // A rematch needs two present players. Without this check a rematch from
+      // a player whose opponent already exited would auto-start a solo board.
+      await applyLiveConnectionFlags(deps.store, claims.roomId, room, claims.sub);
+      const humans = room.players.filter((p) => !p.isBot);
+      if (humans.length < 2 || humans.some((p) => !p.connected)) {
+        await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+        return { error: 'OPPONENT_LEFT' as const, status: 409 as const };
+      }
+
       const roundId = crypto.randomUUID();
       const startedAt = Date.now();
       beginMatchStart(room, claims.sub, roundId, startedAt);
@@ -937,17 +947,27 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           room.players[0].ready = true;
         }
       } else if (room.phase === 'STARTING') {
-        // Leaving the READY intro cancels the countdown instead of forfeiting.
+        // Leaving the READY intro cancels the countdown. Matchmaking rooms have
+        // no lobby to fall back to, so there it is a forfeit instead.
         room.players = room.players.filter((p) => p.id !== claims.sub);
-        clearMatchStartFields(room);
-        room.phase = 'LOBBY';
-        room.currentTurn = 1;
-        room.activePlayerId = null;
-        room.turnDeadlineMs = null;
-        room.rejoinDeadlines = {};
-        if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
-          room.players[0].isHost = true;
-          room.players[0].ready = true;
+        if (room.quickMatch) {
+          const opponent = room.players.find((p) => p.id !== claims.sub && !p.isBot);
+          room.phase = 'FINISHED';
+          room.currentTurn = 1;
+          room.activePlayerId = null;
+          room.turnDeadlineMs = null;
+          room.rejoinDeadlines = {};
+          matchOver = {
+            winnerId: opponent?.id ?? claims.sub,
+            reason: 'OPPONENT_FORFEIT',
+          };
+          await deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200);
+        } else {
+          cancelMatchStart(room);
+          if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
+            room.players[0].isHost = true;
+            room.players[0].ready = true;
+          }
         }
       } else if (forfeit && room.phase === 'PLAYING') {
         // Explicit leave is a forfeit, not a temporary disconnect. The room

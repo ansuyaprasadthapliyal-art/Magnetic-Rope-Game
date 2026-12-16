@@ -765,6 +765,14 @@ input:focus-visible {
   width: 100%;
 }
 
+.result-note {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+  color: rgba(255, 244, 222, 0.72);
+}
+
 /* STARTING / READY intro */
 .mrg-start-shell {
   justify-content: center;

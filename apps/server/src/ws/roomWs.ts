@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { WebSocket, WebSocketServer } from 'ws';
 import { RedisKeys, type KeyValueStore } from '@mrg/database';
@@ -10,6 +11,8 @@ import {
 } from '@mrg/physics';
 import {
   PLAYER_COLORS,
+  applyStartReady,
+  beginMatchStart,
   type DragPreviewPayload,
   type MatchOverPayload,
   type PlaceMagnetPayload,
@@ -19,6 +22,7 @@ import {
   type WsEnvelope,
 } from '@mrg/shared';
 import { verifyJwt, type RoomTokenClaims } from '../auth/jwt.js';
+import { clearStartDeadline, scheduleStartDeadline } from '../start-timer.js';
 
 interface SocketSession {
   ws: WebSocket;
@@ -221,24 +225,51 @@ export function attachRoomWebSocketServer(
           const player = room.players.find((p) => p.id === userId);
           if (!player?.isHost || room.phase !== 'LOBBY' || room.players.length < 2) return null;
 
-          room.phase = 'PLAYING';
-          room.currentTurn = 1;
-          room.activePlayerId = room.players[0].id;
-          room.turnDeadlineMs =
-            room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
-          room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
-          for (const p of room.players) {
-            p.remainingMagnets = room.config.magnetsPerPlayer;
-          }
-
+          beginMatchStart(room, userId, randomUUID(), Date.now());
           await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
           return room;
         });
 
         if (started) {
+          scheduleStartDeadline(deps.store, roomId, started.autoReadyAtMs ?? Date.now() + 9000);
           await deps.store.publish(
             RedisKeys.roomPubChannel(roomId),
             JSON.stringify({ type: 'ROOM_SNAPSHOT', ts: Date.now(), payload: started })
+          );
+        }
+        return;
+      }
+
+      if (msg.type === 'MATCH_READY') {
+        const payload = (msg.payload ?? {}) as { ready?: boolean; startRoundId?: string };
+        const outcome = await withRoomLock(deps.store, roomId, async () => {
+          const rawState = await deps.store.get(RedisKeys.roomState(roomId));
+          if (!rawState) return null;
+          const room = JSON.parse(rawState) as RoomSnapshotPayload;
+          if (room.phase === 'PLAYING') return { room, started: true };
+          if (
+            room.phase !== 'STARTING' ||
+            !payload.startRoundId ||
+            payload.startRoundId !== room.startRoundId
+          ) {
+            return null;
+          }
+          const result = applyStartReady(
+            room,
+            userId,
+            payload.ready !== false,
+            payload.startRoundId
+          );
+          if (result === 'IGNORED') return null;
+          await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
+          return { room, started: result === 'STARTED' };
+        });
+
+        if (outcome) {
+          if (outcome.started) clearStartDeadline(roomId);
+          await deps.store.publish(
+            RedisKeys.roomPubChannel(roomId),
+            JSON.stringify({ type: 'ROOM_SNAPSHOT', ts: Date.now(), payload: outcome.room })
           );
         }
         return;

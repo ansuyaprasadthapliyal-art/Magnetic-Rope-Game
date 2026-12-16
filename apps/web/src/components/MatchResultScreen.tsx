@@ -9,6 +9,8 @@ interface MatchResultScreenProps {
   pendingMessage?: string;
   pendingActionLabel?: string;
   exitLabel?: string;
+  rematchDisabled?: boolean;
+  rematchNote?: string | null;
   onRematch: () => void;
   onExit: () => void;
 }
@@ -21,6 +23,8 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
   pendingMessage,
   pendingActionLabel,
   exitLabel,
+  rematchDisabled,
+  rematchNote,
   onRematch,
   onExit,
 }) => {
@@ -83,10 +87,16 @@ export const MatchResultScreen: React.FC<MatchResultScreenProps> = ({
           </button>
         )}
         {!pending && didWin && (
-          <button type="button" className="btn-copper result-primary" onClick={onRematch}>
-            INSTANT REMATCH
+          <button
+            type="button"
+            className="btn-copper result-primary"
+            disabled={rematchDisabled}
+            onClick={onRematch}
+          >
+            {rematchDisabled ? 'REMATCH UNAVAILABLE' : 'INSTANT REMATCH'}
           </button>
         )}
+        {!pending && rematchNote && <p className="result-note">{rematchNote}</p>}
         <button
           type="button"
           className="btn-cream result-secondary"

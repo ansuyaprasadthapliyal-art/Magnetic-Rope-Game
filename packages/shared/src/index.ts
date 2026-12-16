@@ -84,6 +84,14 @@ export interface PlaceInputRejectedPayload {
 export interface RoomSnapshotPayload {
   roomId: string;
   roomCode?: string;
+  /** True for matchmaking rooms. Leaving their READY intro ends the match. */
+  quickMatch?: boolean | null;
+  /**
+   * Monotonic per-room round counter. It increases on every STARTING entry and
+   * is kept through PLAYING/FINISHED so clients can drop stale relay frames
+   * from an older round (e.g. a delayed frame after a rematch).
+   */
+  matchSeq?: number;
   phase: RoomPhase;
   config: RoomConfig;
   players: PlayerSlot[];
@@ -136,6 +144,7 @@ export function beginMatchStart(
   now: number = Date.now()
 ): void {
   room.phase = 'STARTING';
+  room.matchSeq = (room.matchSeq ?? 0) + 1;
   room.startRoundId = roundId;
   room.startDeadlineMs = now + START_COUNTDOWN_MS;
   room.autoReadyAtMs = room.startDeadlineMs - START_AUTO_READY_LEAD_MS;
@@ -155,6 +164,19 @@ export function clearMatchStartFields(room: RoomSnapshotPayload): void {
   room.startReady = null;
   room.startAutoReady = false;
   room.startInitiatedBy = null;
+}
+
+/**
+ * Cancel an in-progress READY intro and return the room to its lobby. Used
+ * when a player leaves the intro or the room no longer has two players.
+ */
+export function cancelMatchStart(room: RoomSnapshotPayload): void {
+  clearMatchStartFields(room);
+  room.phase = 'LOBBY';
+  room.currentTurn = 1;
+  room.activePlayerId = null;
+  room.turnDeadlineMs = null;
+  room.rejoinDeadlines = {};
 }
 
 export function completeMatchStart(
@@ -209,6 +231,14 @@ export function applyStartReady(
 
   const player = room.players.find((p) => p.id === userId);
   if (!player || player.isBot) return 'IGNORED';
+
+  // A round cannot begin without two participants. If the opponent left through
+  // another path, fall back to the lobby instead of starting a solo board.
+  if (room.players.length < 2) {
+    cancelMatchStart(room);
+    return 'UPDATED';
+  }
+
   room.startReady = { ...(room.startReady ?? {}), [userId]: Boolean(ready) };
 
   const humans = room.players.filter((p) => !p.isBot);
@@ -231,6 +261,10 @@ export function enforceStartDeadline(
   now: number = Date.now()
 ): boolean {
   if (room.phase !== 'STARTING') return false;
+  if (room.players.length < 2) {
+    cancelMatchStart(room);
+    return true;
+  }
   const dueAt = room.autoReadyAtMs ?? room.startDeadlineMs;
   if (dueAt === undefined || dueAt === null || now < dueAt) return false;
   for (const player of room.players) {

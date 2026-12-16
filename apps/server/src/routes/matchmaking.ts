@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { RedisKeys, type KeyValueStore } from '@mrg/database';
 import { createInitialWorldState, type RopeSize } from '@mrg/physics';
-import { PLAYER_COLORS, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
+import { PLAYER_COLORS, beginMatchStart, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../auth/jwt.js';
+import { scheduleStartDeadline } from '../start-timer.js';
 
 export interface MatchmakingDeps {
   store: KeyValueStore;
@@ -71,7 +72,8 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
 
       const initialSnapshot: RoomSnapshotPayload = {
         roomId,
-        phase: 'PLAYING',
+        quickMatch: true,
+        phase: 'LOBBY',
         config,
         players: [
           {
@@ -101,12 +103,18 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
         ],
         spectatorCount: 0,
         currentTurn: 1,
-        activePlayerId: opponentId,
-        turnDeadlineMs: Date.now() + config.turnTimerSec * 1000,
+        activePlayerId: null,
+        turnDeadlineMs: null,
         worldState: createInitialWorldState(config.ropeSize, config.surface),
       };
 
+      beginMatchStart(initialSnapshot, opponentId, crypto.randomUUID(), Date.now());
       await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(initialSnapshot), 7200);
+      scheduleStartDeadline(
+        deps.store,
+        roomId,
+        initialSnapshot.autoReadyAtMs ?? Date.now() + 9000
+      );
 
       const oppToken = signJwt<RoomTokenClaims>(
         {

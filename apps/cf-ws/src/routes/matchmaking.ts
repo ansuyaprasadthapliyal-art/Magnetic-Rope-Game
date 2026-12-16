@@ -84,6 +84,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
 
       const initialSnapshot: RoomSnapshotPayload = {
         roomId,
+        quickMatch: true,
         phase: 'LOBBY',
         config,
         players: [

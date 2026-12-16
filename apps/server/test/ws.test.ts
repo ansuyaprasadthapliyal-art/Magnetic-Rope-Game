@@ -93,13 +93,44 @@ describe('Real-Time WebSocket Room Server', () => {
     const snap2 = await snap2P;
     expect(snap2.payload.players).toHaveLength(2);
 
-    // 3. Host starts match
+    // 3. Host opens the authoritative READY intro
     const startP1 = nextMsgOfType(ws1, 'ROOM_SNAPSHOT');
     const startP2 = nextMsgOfType(ws2, 'ROOM_SNAPSHOT');
     ws1.send(JSON.stringify({ type: 'LOBBY_START_MATCH', ts: Date.now(), payload: {} }));
     const [started1, started2] = await Promise.all([startP1, startP2]);
-    expect(started1.payload.phase).toBe('PLAYING');
-    expect(started2.payload.activePlayerId).toBe(u1);
+    expect(started1.payload.phase).toBe('STARTING');
+    expect(started2.payload.phase).toBe('STARTING');
+    expect(started1.payload.startDeadlineMs).toBeGreaterThan(Date.now());
+    const startRoundId = started1.payload.startRoundId;
+
+    // 3b. First READY only updates the intro
+    const readyP1 = nextMsgOfType(ws1, 'ROOM_SNAPSHOT');
+    const readyP2 = nextMsgOfType(ws2, 'ROOM_SNAPSHOT');
+    ws1.send(
+      JSON.stringify({
+        type: 'MATCH_READY',
+        ts: Date.now(),
+        payload: { ready: true, startRoundId },
+      })
+    );
+    const [ready1, ready2] = await Promise.all([readyP1, readyP2]);
+    expect(ready1.payload.phase).toBe('STARTING');
+    expect(ready1.payload.startReady[u1]).toBe(true);
+    expect(ready2.payload.phase).toBe('STARTING');
+
+    // 3c. Second READY starts the arena on both devices
+    const playingP1 = nextMsgOfType(ws1, 'ROOM_SNAPSHOT');
+    const playingP2 = nextMsgOfType(ws2, 'ROOM_SNAPSHOT');
+    ws2.send(
+      JSON.stringify({
+        type: 'MATCH_READY',
+        ts: Date.now(),
+        payload: { ready: true, startRoundId },
+      })
+    );
+    const [playing1, playing2] = await Promise.all([playingP1, playingP2]);
+    expect(playing1.payload.phase).toBe('PLAYING');
+    expect(playing2.payload.activePlayerId).toBe(u1);
 
     // 4. Drag preview broadcast
     const previewP2 = nextMsgOfType(ws2, 'OPPONENT_DRAG_PREVIEW');

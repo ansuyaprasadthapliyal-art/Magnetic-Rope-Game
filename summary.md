@@ -93,5 +93,5 @@ The project is structured as a TypeScript npm workspaces monorepo:
 3. **2-Player Cross-Device & Real Mobile Testing:**
    * Verify **Continue with Google** end-to-end on `https://magnetic-rope-game.pages.dev` from both laptop and mobile.
    * Run a live 2-device **Online Quick Match** and **Private Room** match to measure `RoomRelayDO` WebSocket push latency and verify reconnect/rematch flows.
-4. **Direct WebSocket Input-Only Broadcast (Performance Upgrade):** Upgrade `RemoteMatchClient.ts` + `RoomRelayDO` to broadcast compact `~80-byte` placement inputs directly over WebSocket immediately on drop while persisting asynchronously to `/v1/rooms/.../place` for sub-80ms opponent animation start.
+4. **Direct WebSocket Input-Only Broadcast (Performance Upgrade):** ~~Upgrade `RemoteMatchClient.ts` + `RoomRelayDO` to broadcast compact `~80-byte` placement inputs directly over WebSocket immediately on drop while persisting asynchronously to `/v1/rooms/.../place` for sub-80ms opponent animation start.~~ **DONE (Dec 15, 2026):** `INPUT_ACCEPTED` / `INPUT_REJECTED` frames + optimistic deterministic opponent replay with hash-based dedupe (see `memory.md`). Needs a live 2-device test after the next Cloudflare deploy.
 5. **Android APK Packaging (Optional):** Build the Capacitor Android wrapper (`apps/web/capacitor.config.ts`) for Play Store / APK distribution.

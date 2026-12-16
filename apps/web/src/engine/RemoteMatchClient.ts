@@ -90,6 +90,7 @@ export class RemoteMatchClient {
   private lastConnectionsSeen = '';
   private lastRejoinSeen = '';
   private lastStartSeen = '';
+  private lastMatchSeq = -1;
   private lastMatchOver: MatchOverPayload | null = null;
   private matchOverEmitted = false;
   private pollInFlight = false;
@@ -450,6 +451,7 @@ export class RemoteMatchClient {
     this.lastConnectionsSeen = '';
     this.lastRejoinSeen = '';
     this.lastStartSeen = '';
+    this.lastMatchSeq = -1;
     this.lastMatchOver = null;
     this.matchOverEmitted = false;
     this.consecutivePollFailures = 0;
@@ -468,6 +470,7 @@ export class RemoteMatchClient {
 
     if (initialInfo?.snapshot) {
       const snap = initialInfo.snapshot;
+      this.lastMatchSeq = snap.matchSeq ?? -1;
       this.lastSnapshot = snap;
       this.lastPhaseSeen = snap.phase;
       this.lastTurnSeen = snap.currentTurn;
@@ -867,6 +870,12 @@ export class RemoteMatchClient {
     if (!cb || !data.snapshot) return;
 
     const snap = data.snapshot;
+    if (typeof snap.matchSeq === 'number') {
+      // A delayed relay frame from an older round (for example the previous
+      // match just before a rematch) must never roll the client backwards.
+      if (snap.matchSeq < this.lastMatchSeq) return;
+      this.lastMatchSeq = snap.matchSeq;
+    }
     this.lastSnapshot = snap;
 
     if (data.lastSimulation && data.lastSimulation.turn > this.lastSimTurn) {
@@ -1171,6 +1180,7 @@ export class RemoteMatchClient {
     }
     this.useHttpTransport = false;
     this.lastSnapshot = null;
+    this.lastMatchSeq = -1;
     this.predictedSimTurn = null;
     this.predictedSimHash = null;
     this.activeRoomId = null;

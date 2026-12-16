@@ -9,12 +9,16 @@ import {
 import {
   DEFAULT_OFFLINE_CONFIG,
   PLAYER_COLORS,
+  applyStartReady,
+  beginMatchStart,
+  cancelMatchStart,
   type MatchOverPayload,
   type RoomConfig,
   type RoomSnapshotPayload,
   type TurnSimulationPayload,
 } from '@mrg/shared';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../auth/jwt.js';
+import { clearStartDeadline, scheduleStartDeadline } from '../start-timer.js';
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -409,31 +413,75 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
       if (room.players.length < 2) {
         return { error: 'NEED_AT_LEAST_2_PLAYERS' as const, status: 400 as const };
       }
-      const unready = room.players.some((p) => !p.isHost && !p.ready);
-      if (unready) {
-        return { error: 'PLAYERS_NOT_READY' as const, status: 400 as const };
+      if (room.phase !== 'LOBBY') {
+        return { error: 'START_ALREADY_IN_PROGRESS' as const, status: 409 as const };
       }
 
-      room.phase = 'PLAYING';
-      room.currentTurn = 1;
-      room.activePlayerId = room.players[0].id;
-      room.turnDeadlineMs =
-        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
-      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
-      for (const p of room.players) {
-        p.remainingMagnets = room.config.magnetsPerPlayer;
-      }
+      // START opens the same authoritative READY intro as production.
+      const roundId = crypto.randomUUID();
+      const startedAt = Date.now();
+      beginMatchStart(room, claims.sub, roundId, startedAt);
 
       await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
       await deps.store.del(roomSimKey(claims.roomId));
       await deps.store.del(roomOverKey(claims.roomId));
-      return { snapshot: room };
+      return { snapshot: room, autoReadyAtMs: room.autoReadyAtMs ?? startedAt + 9000 };
     });
 
     if (!result) return reply.status(503).send({ error: 'ROOM_BUSY' });
     if ('error' in result) return reply.status(result.status ?? 400).send({ error: result.error });
-    return reply.send(result);
+    scheduleStartDeadline(deps.store, claims.roomId, result.autoReadyAtMs ?? Date.now() + 9000);
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return reply.send({ snapshot: result.snapshot });
   });
+
+  app.post<{ Params: { roomId: string }; Body: { ready?: boolean; startRoundId?: string } }>(
+    '/v1/rooms/id/:roomId/match-ready',
+    async (req, reply) => {
+      const claims = getRoomTokenClaims(req, deps.jwtSecret);
+      if (!claims || claims.roomId !== req.params.roomId) {
+        return reply.status(401).send({ error: 'INVALID_ROOM_TOKEN' });
+      }
+
+      const { ready = true, startRoundId } = req.body ?? {};
+      const result = await withRoomLock(deps.store, claims.roomId, async () => {
+        const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+        if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+        const room = JSON.parse(rawState) as RoomSnapshotPayload;
+
+        if (room.phase === 'PLAYING') return { snapshot: room, started: true };
+        if (
+          room.phase !== 'STARTING' ||
+          !startRoundId ||
+          startRoundId !== room.startRoundId
+        ) {
+          return { error: 'START_ROUND_ENDED' as const, status: 409 as const };
+        }
+
+        const outcome = applyStartReady(room, claims.sub, ready, startRoundId);
+        if (outcome === 'IGNORED') {
+          return { error: 'START_ROUND_ENDED' as const, status: 409 as const };
+        }
+        const started = outcome === 'STARTED';
+        await Promise.all([
+          deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
+          started ? deps.store.del(roomSimKey(claims.roomId)) : Promise.resolve(),
+          started ? deps.store.del(roomOverKey(claims.roomId)) : Promise.resolve(),
+        ]);
+        return { snapshot: room, started };
+      });
+
+      if (!result) return reply.status(503).send({ error: 'ROOM_BUSY' });
+      if ('error' in result) return reply.status(result.status ?? 400).send({ error: result.error });
+      if (result.started) clearStartDeadline(claims.roomId);
+      await deps.store.publish(
+        RedisKeys.roomPubChannel(claims.roomId),
+        JSON.stringify({ type: 'ROOM_SNAPSHOT', ts: Date.now(), payload: result.snapshot })
+      );
+      reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return reply.send({ snapshot: result.snapshot });
+    }
+  );
 
   app.post<{
     Params: { roomId: string };
@@ -572,25 +620,29 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
 
     const result = await withRoomLock(deps.store, claims.roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
-      if (!rawState) return null;
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
       const room = JSON.parse(rawState) as RoomSnapshotPayload;
-      room.phase = 'PLAYING';
-      room.currentTurn = 1;
-      room.activePlayerId = room.players[0]?.id ?? null;
-      room.turnDeadlineMs =
-        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
-      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
-      for (const p of room.players) {
-        p.remainingMagnets = room.config.magnetsPerPlayer;
+      if (room.phase !== 'FINISHED') {
+        return { error: 'REMATCH_NOT_AVAILABLE' as const, status: 409 as const };
       }
+      if (room.players.filter((p) => !p.isBot).length < 2) {
+        return { error: 'OPPONENT_LEFT' as const, status: 409 as const };
+      }
+
+      const roundId = crypto.randomUUID();
+      const startedAt = Date.now();
+      beginMatchStart(room, claims.sub, roundId, startedAt);
       await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
       await deps.store.del(roomSimKey(claims.roomId));
       await deps.store.del(roomOverKey(claims.roomId));
-      return { snapshot: room };
+      return { snapshot: room, autoReadyAtMs: room.autoReadyAtMs ?? startedAt + 9000 };
     });
 
     if (!result) return reply.status(404).send({ error: 'ROOM_NOT_FOUND' });
-    return reply.send(result);
+    if ('error' in result) return reply.status(result.status ?? 400).send({ error: result.error });
+    scheduleStartDeadline(deps.store, claims.roomId, result.autoReadyAtMs ?? Date.now() + 9000);
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return reply.send({ snapshot: result.snapshot });
   });
 
   app.post<{ Params: { roomId: string } }>('/v1/rooms/id/:roomId/leave', async (req, reply) => {
@@ -598,6 +650,9 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
     if (!claims || claims.roomId !== req.params.roomId) {
       return reply.status(401).send({ error: 'INVALID_ROOM_TOKEN' });
     }
+
+    let updated: RoomSnapshotPayload | null = null;
+    let matchOver: MatchOverPayload | null = null;
 
     await withRoomLock(deps.store, claims.roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
@@ -609,13 +664,42 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
           room.players[0].isHost = true;
           room.players[0].ready = true;
         }
+      } else if (room.phase === 'STARTING') {
+        room.players = room.players.filter((p) => p.id !== claims.sub);
+        if (room.quickMatch) {
+          const opponent = room.players.find((p) => p.id !== claims.sub && !p.isBot);
+          room.phase = 'FINISHED';
+          room.currentTurn = 1;
+          room.activePlayerId = null;
+          room.turnDeadlineMs = null;
+          room.rejoinDeadlines = {};
+          matchOver = {
+            winnerId: opponent?.id ?? claims.sub,
+            reason: 'OPPONENT_FORFEIT',
+          };
+          await deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200);
+        } else {
+          cancelMatchStart(room);
+          if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
+            room.players[0].isHost = true;
+            room.players[0].ready = true;
+          }
+        }
+        clearStartDeadline(claims.roomId);
       } else {
         const p = room.players.find((pl) => pl.id === claims.sub);
         if (p) p.connected = false;
       }
       await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+      updated = room;
     });
+    if (updated) {
+      await deps.store.publish(
+        RedisKeys.roomPubChannel(claims.roomId),
+        JSON.stringify({ type: 'ROOM_SNAPSHOT', ts: Date.now(), payload: updated })
+      );
+    }
     reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return reply.send({ ok: true });
+    return reply.send({ ok: true, snapshot: updated, matchOver });
   });
 }
