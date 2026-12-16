@@ -1,10 +1,13 @@
 import type {
   MatchOverPayload,
+  PlaceInputAcceptedPayload,
   RoomConfig,
   RoomSnapshotPayload,
   TurnSimulationPayload,
   WsEnvelope,
 } from '@mrg/shared';
+import { computeSyncStateHash, startReadyKey } from '@mrg/shared';
+import { placeMagnetAndSimulate, type MagnetVariantId } from '@mrg/physics';
 
 export interface RemoteClientCallbacks {
   onSnapshot: (snap: RoomSnapshotPayload) => void;
@@ -86,11 +89,15 @@ export class RemoteMatchClient {
   private lastDeadlineSeen: string | null = null;
   private lastConnectionsSeen = '';
   private lastRejoinSeen = '';
+  private lastStartSeen = '';
   private lastMatchOver: MatchOverPayload | null = null;
   private matchOverEmitted = false;
   private pollInFlight = false;
   private placeInFlight = false;
   private consecutivePollFailures = 0;
+  private lastSnapshot: RoomSnapshotPayload | null = null;
+  private predictedSimTurn: number | null = null;
+  private predictedSimHash: string | null = null;
   private onlineListener: (() => void) | null = null;
   private visibilityListener: (() => void) | null = null;
 
@@ -442,9 +449,13 @@ export class RemoteMatchClient {
     this.lastDeadlineSeen = null;
     this.lastConnectionsSeen = '';
     this.lastRejoinSeen = '';
+    this.lastStartSeen = '';
     this.lastMatchOver = null;
     this.matchOverEmitted = false;
     this.consecutivePollFailures = 0;
+    this.lastSnapshot = null;
+    this.predictedSimTurn = null;
+    this.predictedSimHash = null;
 
     if (this.activeRoomId) {
       this.saveActiveRoom({
@@ -457,6 +468,7 @@ export class RemoteMatchClient {
 
     if (initialInfo?.snapshot) {
       const snap = initialInfo.snapshot;
+      this.lastSnapshot = snap;
       this.lastPhaseSeen = snap.phase;
       this.lastTurnSeen = snap.currentTurn;
       this.lastPlayersSeen = snap.players.length;
@@ -464,6 +476,7 @@ export class RemoteMatchClient {
       this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
       this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
       this.lastRejoinSeen = this.rejoinStateKey(snap);
+      this.lastStartSeen = startReadyKey(snap);
       cb.onSnapshot(snap);
     }
 
@@ -648,6 +661,17 @@ export class RemoteMatchClient {
           });
         }
         return;
+      case 'INPUT_ACCEPTED':
+        this.maybePredictOpponentPlacement(msg.payload as PlaceInputAcceptedPayload);
+        return;
+      case 'INPUT_REJECTED':
+        if (this.predictedSimTurn !== null && msg.payload?.turn === this.predictedSimTurn) {
+          // The optimistic replay was wrong: drop it and re-read the board.
+          this.predictedSimTurn = null;
+          this.predictedSimHash = null;
+          void this.pollRoomState();
+        }
+        return;
       case 'RESUME_DELTA': {
         const frames = Array.isArray(msg.payload?.frames) ? msg.payload.frames : [];
         for (const frame of frames) {
@@ -706,6 +730,54 @@ export class RemoteMatchClient {
     }
   }
 
+  /**
+   * Optimistic opponent replay: INPUT_ACCEPTED arrives before the authoritative
+   * simulation, so run the same deterministic physics locally and animate
+   * immediately. The authoritative MATCH_UPDATE frame is deduped by hash.
+   */
+  private maybePredictOpponentPlacement(input: PlaceInputAcceptedPayload): void {
+    if (!input || input.playerId === this.userId) return;
+    const snap = this.lastSnapshot;
+    if (!snap || snap.phase !== 'PLAYING') return;
+    if (input.turn !== snap.currentTurn) return;
+    if (!input.preStateHash || this.predictedSimTurn === input.turn) return;
+    if (computeSyncStateHash(snap.worldState) !== input.preStateHash) return;
+    const playerIdx = snap.players.findIndex((p) => p.id === input.playerId);
+    if (playerIdx < 0) return;
+
+    const variantId: MagnetVariantId = input.variantId ?? 'STANDARD';
+    const world = structuredClone(snap.worldState);
+    const result = placeMagnetAndSimulate(
+      world,
+      input.playerId,
+      { x: input.xFp, y: input.yFp },
+      variantId
+    );
+    const pickedUpCount = result.snappedClusters.reduce((n, c) => n + c.length, 0);
+    const updatedPlayerCounts: Record<string, number> = {};
+    for (const p of snap.players) updatedPlayerCounts[p.id] = p.remainingMagnets;
+    updatedPlayerCounts[input.playerId] = Math.max(
+      0,
+      (updatedPlayerCounts[input.playerId] ?? 0) - 1 + pickedUpCount
+    );
+
+    const predicted: TurnSimulationPayload = {
+      turn: input.turn,
+      placedBy: input.playerId,
+      placement: { xFp: input.xFp, yFp: input.yFp, variantId },
+      settledReason: result.settledReason,
+      totalTicks: result.totalTicks,
+      keyframes: result.keyframes,
+      snappedClusters: result.snappedClusters,
+      pickedUpCount,
+      updatedPlayerCounts,
+      finalStateHash: computeSyncStateHash(result.finalState),
+    };
+    this.predictedSimTurn = input.turn;
+    this.predictedSimHash = predicted.finalStateHash ?? null;
+    this.activeCallbacks?.onSimulation(predicted);
+  }
+
   private sendRelay(type: string, payload: unknown): void {
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
       this.relaySeq += 1;
@@ -728,7 +800,9 @@ export class RemoteMatchClient {
     if (this.lastDeadlineSeen) params.set('sinceDeadline', this.lastDeadlineSeen);
     if (this.lastConnectionsSeen) params.set('sinceConnections', this.lastConnectionsSeen);
     if (this.lastRejoinSeen) params.set('sinceRejoin', this.lastRejoinSeen);
+    if (this.lastStartSeen) params.set('sinceStart', this.lastStartSeen);
 
+    const requestStartedAt = Date.now();
     try {
       const res = await fetch(
         `${this.apiBase}/v1/rooms/id/${this.activeRoomId}/state?${params.toString()}`,
@@ -762,7 +836,11 @@ export class RemoteMatchClient {
         lastSimulation?: TurnSimulationPayload | null;
         dragPreview?: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean } | null;
         matchOver?: MatchOverPayload | null;
+        serverNow?: number;
       };
+      if (Number.isFinite(data.serverNow)) {
+        this.updateServerClock(requestStartedAt, Number(data.serverNow));
+      }
       if (this.consecutivePollFailures >= 5) {
         this.activeCallbacks.onConnectionStatus('Reconnected!');
       }
@@ -789,10 +867,20 @@ export class RemoteMatchClient {
     if (!cb || !data.snapshot) return;
 
     const snap = data.snapshot;
+    this.lastSnapshot = snap;
 
     if (data.lastSimulation && data.lastSimulation.turn > this.lastSimTurn) {
-      this.lastSimTurn = data.lastSimulation.turn;
-      cb.onSimulation(data.lastSimulation);
+      const sim = data.lastSimulation;
+      this.lastSimTurn = sim.turn;
+      const matchesPrediction =
+        this.predictedSimTurn === sim.turn &&
+        this.predictedSimHash !== null &&
+        sim.finalStateHash !== undefined &&
+        this.predictedSimHash === sim.finalStateHash;
+      // Already animated optimistically and the board agrees: just reconcile.
+      if (!matchesPrediction) cb.onSimulation(sim);
+      this.predictedSimTurn = null;
+      this.predictedSimHash = null;
     }
 
     if (
@@ -814,6 +902,7 @@ export class RemoteMatchClient {
     this.lastDeadlineSeen = snap.turnDeadlineMs === null ? 'paused' : String(snap.turnDeadlineMs);
     this.lastConnectionsSeen = snap.players.map((p) => (p.connected ? '1' : '0')).join('');
     this.lastRejoinSeen = this.rejoinStateKey(snap);
+    this.lastStartSeen = startReadyKey(snap);
     cb.onSnapshot(snap);
 
     if (data.dragPreview && data.dragPreview.playerId !== this.userId) {
@@ -934,6 +1023,15 @@ export class RemoteMatchClient {
     this.send('LOBBY_READY', { ready });
   }
 
+  /** Authoritative READY for the pre-match intro. Always uses REST so a relay
+   * reconnect cannot lose the tap. */
+  async sendMatchReady(ready: boolean, startRoundId?: string | null): Promise<void> {
+    await this.postRoomAction('match-ready', {
+      ready,
+      startRoundId: startRoundId ?? undefined,
+    });
+  }
+
   sendUpdateConfig(patch: Partial<RoomConfig>): void {
     if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
       void this.postRoomAction('config', patch);
@@ -976,9 +1074,15 @@ export class RemoteMatchClient {
     }
   }
 
-  sendPlaceMagnet(turn: number, xFp: number, yFp: number): void {
+  sendPlaceMagnet(turn: number, xFp: number, yFp: number, preStateHash?: string): void {
     if (this.placeInFlight) return;
-    const body = { turn, xFp, yFp, variantId: 'STANDARD' };
+    const body = {
+      turn,
+      xFp,
+      yFp,
+      variantId: 'STANDARD',
+      ...(preStateHash ? { preStateHash } : {}),
+    };
 
     // Phase 2: the authenticated Durable Object is the primary input path.
     // REST stays as a silent fallback if the socket rejects or drops the frame.
@@ -1019,9 +1123,11 @@ export class RemoteMatchClient {
   }
 
   /** Leaving a lobby removes the player from that lobby. */
-  async leaveLobby(): Promise<void> {
-    await this.postRoomAction('leave', {});
+  async leaveLobby(): Promise<boolean> {
+    const data = await this.postRoomAction('leave', {});
+    if (!data) return false;
     this.disconnect(false);
+    return true;
   }
 
   /**
@@ -1033,7 +1139,10 @@ export class RemoteMatchClient {
   async leaveMatch(): Promise<MatchOverPayload | null> {
     const data = await this.postRoomAction('leave', { forfeit: true });
     const result = data?.matchOver ?? null;
-    this.disconnect(false);
+    // If the request failed, keep the room session alive so RETRY FORFEIT can
+    // reach the same authoritative endpoint. A successful result is terminal.
+    if (result) this.disconnect(false);
+    else void this.pollRoomState();
     return result;
   }
 
@@ -1061,6 +1170,9 @@ export class RemoteMatchClient {
       this.clearSavedActiveRoom();
     }
     this.useHttpTransport = false;
+    this.lastSnapshot = null;
+    this.predictedSimTurn = null;
+    this.predictedSimHash = null;
     this.activeRoomId = null;
     this.activeRoomToken = null;
     this.activeCallbacks = null;

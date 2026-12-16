@@ -1,3 +1,4 @@
+import { computeWorldStateHash, createInitialWorldState } from '@mrg/physics';
 import type {
   MagnetVariantId,
   PhysicsKeyframe,
@@ -7,7 +8,10 @@ import type {
 } from '@mrg/physics';
 
 export type GameMode = 'OFFLINE' | 'QUICK_MATCH' | 'RANKED' | 'CUSTOM';
-export type RoomPhase = 'LOBBY' | 'PLAYING' | 'FINISHED';
+export type RoomPhase = 'LOBBY' | 'STARTING' | 'PLAYING' | 'FINISHED';
+
+export const START_COUNTDOWN_MS = 10_000;
+export const START_AUTO_READY_LEAD_MS = 1_000;
 
 export interface RoomConfig {
   ropeSize: RopeSize;
@@ -51,6 +55,30 @@ export interface PlaceMagnetPayload {
   xFp: number;
   yFp: number;
   variantId: MagnetVariantId;
+  /**
+   * Hash of the sender's pre-turn board (see computeSyncStateHash).
+   * The relay echoes it in INPUT_ACCEPTED so peers only replay
+   * deterministically when their local board agrees.
+   */
+  preStateHash?: string;
+}
+
+/** Compact input-first frame: turn started before the authoritative sim lands. */
+export interface PlaceInputAcceptedPayload {
+  turn: number;
+  playerId: string;
+  xFp: number;
+  yFp: number;
+  variantId: MagnetVariantId;
+  preStateHash: string;
+  serverTs: number;
+}
+
+/** Sent when an input-first frame turned out to be invalid after validation. */
+export interface PlaceInputRejectedPayload {
+  turn: number;
+  playerId: string;
+  reason: string;
 }
 
 export interface RoomSnapshotPayload {
@@ -65,6 +93,13 @@ export interface RoomSnapshotPayload {
   turnDeadlineMs: number | null;
   /** userId -> epoch ms by which a disconnected player must rejoin. */
   rejoinDeadlines?: Record<string, number> | null;
+  /** Authoritative pre-match countdown fields. Present only in STARTING. */
+  startRoundId?: string | null;
+  startDeadlineMs?: number | null;
+  autoReadyAtMs?: number | null;
+  startReady?: Record<string, boolean> | null;
+  startAutoReady?: boolean;
+  startInitiatedBy?: string | null;
   worldState: WorldState;
 }
 
@@ -78,6 +113,12 @@ export interface TurnSimulationPayload {
   snappedClusters: number[][];
   pickedUpCount: number;
   updatedPlayerCounts: Record<string, number>;
+  /**
+   * Hash of the settled post-turn board (see computeSyncStateHash).
+   * Clients that already animated a predicted replay compare it so the
+   * authoritative frame is only replayed on divergence.
+   */
+  finalStateHash?: string;
 }
 
 export interface MatchOverPayload {
@@ -85,6 +126,127 @@ export interface MatchOverPayload {
   reason: 'EMPTY_HAND' | 'OPPONENT_FORFEIT';
   mmrChanges?: Record<string, number>;
   matchId?: string;
+}
+
+/** Shared authoritative start-countdown transitions used by every backend. */
+export function beginMatchStart(
+  room: RoomSnapshotPayload,
+  initiatorId: string,
+  roundId: string,
+  now: number = Date.now()
+): void {
+  room.phase = 'STARTING';
+  room.startRoundId = roundId;
+  room.startDeadlineMs = now + START_COUNTDOWN_MS;
+  room.autoReadyAtMs = room.startDeadlineMs - START_AUTO_READY_LEAD_MS;
+  room.startReady = Object.fromEntries(room.players.filter((p) => p.isBot).map((p) => [p.id, true]));
+  room.startAutoReady = false;
+  room.startInitiatedBy = initiatorId;
+  room.currentTurn = 1;
+  room.activePlayerId = null;
+  room.turnDeadlineMs = null;
+  room.rejoinDeadlines = {};
+}
+
+export function clearMatchStartFields(room: RoomSnapshotPayload): void {
+  room.startRoundId = null;
+  room.startDeadlineMs = null;
+  room.autoReadyAtMs = null;
+  room.startReady = null;
+  room.startAutoReady = false;
+  room.startInitiatedBy = null;
+}
+
+export function completeMatchStart(
+  room: RoomSnapshotPayload,
+  now: number = Date.now(),
+  autoReady: boolean = false
+): void {
+  if (room.phase !== 'STARTING') return;
+  room.phase = 'PLAYING';
+  room.currentTurn = 1;
+  room.activePlayerId = room.players[0]?.id ?? null;
+  room.turnDeadlineMs =
+    room.config.turnTimerSec > 0 && room.activePlayerId
+      ? now + room.config.turnTimerSec * 1000
+      : null;
+  room.rejoinDeadlines = {};
+  room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
+  for (const player of room.players) {
+    player.remainingMagnets = room.config.magnetsPerPlayer;
+  }
+  if (autoReady) {
+    room.startAutoReady = true;
+    for (const player of room.players) {
+      if (!player.isBot) room.startReady = { ...(room.startReady ?? {}), [player.id]: true };
+    }
+  }
+  clearMatchStartFields(room);
+}
+
+export function startReadyKey(room: RoomSnapshotPayload): string {
+  if (room.phase !== 'STARTING') return 'none';
+  const ready = room.players
+    .map((p) => (p.isBot || room.startReady?.[p.id] ? '1' : '0'))
+    .join('');
+  return `${room.startRoundId ?? ''}:${room.startDeadlineMs ?? ''}:${room.startAutoReady ? '1' : '0'}:${ready}`;
+}
+
+export function applyStartReady(
+  room: RoomSnapshotPayload,
+  userId: string,
+  ready: boolean,
+  roundId: string | undefined,
+  now: number = Date.now()
+): 'IGNORED' | 'UPDATED' | 'STARTED' {
+  if (
+    room.phase !== 'STARTING' ||
+    !room.startRoundId ||
+    (roundId && roundId !== room.startRoundId)
+  ) {
+    return 'IGNORED';
+  }
+
+  const player = room.players.find((p) => p.id === userId);
+  if (!player || player.isBot) return 'IGNORED';
+  room.startReady = { ...(room.startReady ?? {}), [userId]: Boolean(ready) };
+
+  const humans = room.players.filter((p) => !p.isBot);
+  const allReady = humans.every((p) => room.startReady?.[p.id] === true);
+  const autoDue = room.autoReadyAtMs != null && now >= room.autoReadyAtMs;
+  if (allReady || autoDue) {
+    if (autoDue && !allReady) {
+      for (const human of humans) room.startReady[human.id] = true;
+      completeMatchStart(room, now, true);
+    } else {
+      completeMatchStart(room, now, false);
+    }
+    return 'STARTED';
+  }
+  return 'UPDATED';
+}
+
+export function enforceStartDeadline(
+  room: RoomSnapshotPayload,
+  now: number = Date.now()
+): boolean {
+  if (room.phase !== 'STARTING') return false;
+  const dueAt = room.autoReadyAtMs ?? room.startDeadlineMs;
+  if (dueAt === undefined || dueAt === null || now < dueAt) return false;
+  for (const player of room.players) {
+    if (!player.isBot) room.startReady = { ...(room.startReady ?? {}), [player.id]: true };
+  }
+  completeMatchStart(room, now, true);
+  return true;
+}
+
+/**
+ * Hash of the board layout that both peers can compute identically.
+ * turnNumber is normalized away: it is bookkeeping, not physics, and a
+ * client can hold a stale counter while its magnet layout is unchanged.
+ */
+export function computeSyncStateHash(world: WorldState): string {
+  return computeWorldStateHash({ ...world, turnNumber: 0 });
 }
 
 export const PLAYER_COLORS = [

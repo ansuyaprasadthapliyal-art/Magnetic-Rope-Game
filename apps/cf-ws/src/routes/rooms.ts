@@ -9,12 +9,19 @@ import {
 import {
   DEFAULT_OFFLINE_CONFIG,
   PLAYER_COLORS,
+  applyStartReady,
+  beginMatchStart,
+  clearMatchStartFields,
+  computeSyncStateHash,
+  enforceStartDeadline,
+  startReadyKey,
   type MatchOverPayload,
   type RoomConfig,
   type RoomSnapshotPayload,
   type TurnSimulationPayload,
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
+import { setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import { prepareRoomLocationHint, rememberPlayerRegion } from '../region.js';
 
@@ -67,6 +74,20 @@ const roomDragKey = (roomId: string) => `room:drag:${roomId}`;
 const roomEmoteKey = (roomId: string) => `room:emote:${roomId}`;
 const roomOverKey = (roomId: string) => `room:over:${roomId}`;
 const roomHeartbeatKey = (roomId: string, userId: string) => `room:hb:${roomId}:${userId}`;
+
+async function persistStartTransition(
+  store: WorkerKeyValueStore,
+  roomId: string,
+  room: RoomSnapshotPayload
+): Promise<void> {
+  await Promise.all([
+    store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200),
+    store.del(roomSimKey(roomId)),
+    store.del(roomDragKey(roomId)),
+    store.del(roomEmoteKey(roomId)),
+    store.del(roomOverKey(roomId)),
+  ]);
+}
 
 async function applyLiveConnectionFlags(
   store: WorkerKeyValueStore,
@@ -329,6 +350,28 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
     let stateChanged = false;
 
+    if (snapshot.phase === 'STARTING' && Date.now() >= (snapshot.autoReadyAtMs ?? snapshot.startDeadlineMs ?? Infinity)) {
+      // Browser timers can be throttled. Every poll is also an authoritative
+      // start check, so both devices transition even in background tabs.
+      const updated = await withRoomLock(deps.store, roomId, async () => {
+        const freshRaw = await deps.store.get(RedisKeys.roomState(roomId));
+        if (!freshRaw) return snapshot;
+        const room = JSON.parse(freshRaw) as RoomSnapshotPayload;
+        if (!enforceStartDeadline(room, Date.now())) return room;
+        await persistStartTransition(deps.store, roomId, room);
+        return room;
+      });
+      if (updated) {
+        snapshot = updated;
+        await applyLiveConnectionFlags(deps.store, roomId, snapshot, claims.sub);
+        stateChanged = true;
+        await setMatchStartAlarm(c.env, deps.store, roomId, c.req.raw, {
+          roundId: '',
+          atMs: null,
+        });
+      }
+    }
+
     if (snapshot.phase === 'PLAYING') {
       const sync = syncRejoinDeadlines(snapshot, Date.now());
 
@@ -476,6 +519,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     const connectionMask = snapshot.players.map((p) => (p.connected ? '1' : '0')).join('');
     const deadlineKey = snapshot.turnDeadlineMs === null ? 'paused' : String(snapshot.turnDeadlineMs);
     const rejoinSyncKey = rejoinKey(snapshot);
+    const startSyncKey = startReadyKey(snapshot);
     if (
       !stateChanged &&
       c.req.query('sincePhase') === snapshot.phase &&
@@ -484,7 +528,8 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       c.req.query('sinceReady') === readyMask &&
       c.req.query('sinceDeadline') === deadlineKey &&
       c.req.query('sinceConnections') === connectionMask &&
-      c.req.query('sinceRejoin') === rejoinSyncKey
+      c.req.query('sinceRejoin') === rejoinSyncKey &&
+      c.req.query('sinceStart') === startSyncKey
     ) {
       c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
       return c.body(null, 204);
@@ -504,6 +549,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       dragPreview: dragRaw ? JSON.parse(dragRaw) : null,
       lastEmote: emoteRaw ? JSON.parse(emoteRaw) : null,
       matchOver: overRaw ? (JSON.parse(overRaw) as MatchOverPayload) : null,
+      serverNow: Date.now(),
     });
   });
 
@@ -530,6 +576,72 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!snapshot) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({ snapshot });
+  });
+
+  app.post('/v1/rooms/id/:roomId/match-ready', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const claims = await getRoomTokenClaims(c, deps.jwtSecret);
+    if (!claims || claims.roomId !== c.req.param('roomId')) {
+      return c.json({ error: 'INVALID_ROOM_TOKEN' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      ready?: boolean;
+      startRoundId?: string;
+    };
+    const result = await withRoomLock(deps.store, claims.roomId, async () => {
+      const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
+      const room = JSON.parse(rawState) as RoomSnapshotPayload;
+
+      if (room.phase === 'PLAYING') return { snapshot: room };
+      if (
+        room.phase !== 'STARTING' ||
+        !body.startRoundId ||
+        body.startRoundId !== room.startRoundId
+      ) {
+        return { error: 'START_ROUND_ENDED' as const, status: 409 as const };
+      }
+
+      const now = Date.now();
+      if (
+        room.autoReadyAtMs !== undefined &&
+        room.autoReadyAtMs !== null &&
+        now >= room.autoReadyAtMs
+      ) {
+        enforceStartDeadline(room, now);
+        await persistStartTransition(deps.store, claims.roomId, room);
+        return { snapshot: room };
+      }
+
+      const outcome = applyStartReady(
+        room,
+        claims.sub,
+        body.ready !== false,
+        body.startRoundId,
+        now
+      );
+      if (outcome === 'IGNORED') {
+        return { error: 'START_ROUND_ENDED' as const, status: 409 as const };
+      }
+      if (outcome === 'STARTED') {
+        await persistStartTransition(deps.store, claims.roomId, room);
+      } else {
+        await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+      }
+      return { snapshot: room };
+    });
+
+    if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    if (result.snapshot.phase === 'PLAYING') {
+      await setMatchStartAlarm(c.env, deps.store, claims.roomId, c.req.raw, {
+        roundId: '',
+        atMs: null,
+      });
+    }
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json(result);
   });
 
   app.post('/v1/rooms/id/:roomId/config', async (c) => {
@@ -588,24 +700,17 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       if (room.players.length < 2) {
         return { error: 'NEED_AT_LEAST_2_PLAYERS' as const, status: 400 as const };
       }
-      const unready = room.players.some((p) => !p.isHost && !p.ready);
-      if (unready) {
-        return { error: 'PLAYERS_NOT_READY' as const, status: 400 as const };
+      if (room.phase !== 'LOBBY') {
+        return { error: 'START_ALREADY_IN_PROGRESS' as const, status: 409 as const };
       }
+      // Lobby START now opens the authoritative 10s READY intro. The match
+      // itself begins when both players tap READY or the server auto-ready fires.
+      const roundId = crypto.randomUUID();
+      const startedAt = Date.now();
+      beginMatchStart(room, claims.sub, roundId, startedAt);
 
-      room.phase = 'PLAYING';
-      room.currentTurn = 1;
-      room.activePlayerId = room.players[0].id;
-      room.turnDeadlineMs =
-        room.config.turnTimerSec > 0 ? Date.now() + room.config.turnTimerSec * 1000 : null;
-      room.rejoinDeadlines = {};
-      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
-      for (const p of room.players) {
-        p.remainingMagnets = room.config.magnetsPerPlayer;
-      }
-
-      // The relay DO is first created when clients connect after this start
-      // response. Pick its home from both players before that happens.
+      // The relay DO is first created when clients connect after the match
+      // begins. Pick its home from both players before that happens.
       await prepareRoomLocationHint(
         deps.store,
         claims.roomId,
@@ -613,17 +718,21 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         c.req.raw
       );
 
-      await Promise.all([
-        deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
-        deps.store.del(roomSimKey(claims.roomId)),
-        deps.store.del(roomOverKey(claims.roomId)),
-      ]);
-      return { snapshot: room };
+      await persistStartTransition(deps.store, claims.roomId, room);
+      return {
+        snapshot: room,
+        alarm: { roundId, atMs: room.autoReadyAtMs ?? room.startDeadlineMs ?? startedAt + 9000 },
+      };
     });
 
     if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
     if ('error' in result) return c.json({ error: result.error }, result.status);
-    return c.json(result);
+    await setMatchStartAlarm(c.env, deps.store, claims.roomId, c.req.raw, {
+      roundId: result.alarm.roundId,
+      atMs: result.alarm.atMs,
+    });
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ snapshot: result.snapshot });
   });
 
   app.post('/v1/rooms/id/:roomId/place', async (c) => {
@@ -690,6 +799,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         snappedClusters: simResult.snappedClusters,
         pickedUpCount,
         updatedPlayerCounts: updatedCounts,
+        finalStateHash: computeSyncStateHash(simResult.finalState),
       };
 
       let matchOver: MatchOverPayload | null = null;
@@ -778,33 +888,29 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const result = await withRoomLock(deps.store, claims.roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(claims.roomId));
-      if (!rawState) return null;
+      if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
       const room = JSON.parse(rawState) as RoomSnapshotPayload;
-      room.phase = 'PLAYING';
-      room.currentTurn = 1;
-      room.activePlayerId = room.players[0]?.id ?? null;
-      room.turnDeadlineMs = await nextTurnDeadlineMs(
-        deps.store,
-        claims.roomId,
-        room,
-        room.activePlayerId,
-        claims.sub
-      );
-      room.rejoinDeadlines = {};
-      room.worldState = createInitialWorldState(room.config.ropeSize, room.config.surface);
-      for (const p of room.players) {
-        p.remainingMagnets = room.config.magnetsPerPlayer;
+      if (room.phase !== 'FINISHED') {
+        return { error: 'REMATCH_NOT_AVAILABLE' as const, status: 409 as const };
       }
-      await Promise.all([
-        deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200),
-        deps.store.del(roomSimKey(claims.roomId)),
-        deps.store.del(roomOverKey(claims.roomId)),
-      ]);
-      return { snapshot: room };
+      const roundId = crypto.randomUUID();
+      const startedAt = Date.now();
+      beginMatchStart(room, claims.sub, roundId, startedAt);
+      await persistStartTransition(deps.store, claims.roomId, room);
+      return {
+        snapshot: room,
+        alarm: { roundId, atMs: room.autoReadyAtMs ?? startedAt + 9000 },
+      };
     });
 
-    if (!result) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
-    return c.json(result);
+    if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
+    if ('error' in result) return c.json({ error: result.error }, result.status);
+    await setMatchStartAlarm(c.env, deps.store, claims.roomId, c.req.raw, {
+      roundId: result.alarm.roundId,
+      atMs: result.alarm.atMs,
+    });
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return c.json({ snapshot: result.snapshot });
   });
 
   app.post('/v1/rooms/id/:roomId/leave', async (c) => {
@@ -826,6 +932,19 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
       if (room.phase === 'LOBBY') {
         room.players = room.players.filter((p) => p.id !== claims.sub);
+        if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
+          room.players[0].isHost = true;
+          room.players[0].ready = true;
+        }
+      } else if (room.phase === 'STARTING') {
+        // Leaving the READY intro cancels the countdown instead of forfeiting.
+        room.players = room.players.filter((p) => p.id !== claims.sub);
+        clearMatchStartFields(room);
+        room.phase = 'LOBBY';
+        room.currentTurn = 1;
+        room.activePlayerId = null;
+        room.turnDeadlineMs = null;
+        room.rejoinDeadlines = {};
         if (room.players.length > 0 && !room.players.some((p) => p.isHost)) {
           room.players[0].isHost = true;
           room.players[0].ready = true;

@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_OFFLINE_CONFIG,
   PLAYER_COLORS,
+  computeSyncStateHash,
   type MatchOverPayload,
   type PlayerSlot,
   type RoomConfig,
@@ -21,6 +22,7 @@ import { ActiveMatchHUD } from './components/ActiveMatchHUD';
 import { ArenaCanvas, TABLE_Y_SCALE } from './components/ArenaCanvas';
 import { AuthGateModal } from './components/AuthGateModal';
 import { MatchResultScreen } from './components/MatchResultScreen';
+import { MatchStartIntro } from './components/MatchStartIntro';
 import { MatchmakingOverlay } from './components/MatchmakingOverlay';
 import { OfflineSetupModal } from './components/OfflineSetupModal';
 import { OpeningIntro } from './components/OpeningIntro';
@@ -78,6 +80,8 @@ export const App: React.FC = () => {
   const [forfeitPending, setForfeitPending] = useState(false);
   const [forfeitError, setForfeitError] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [startReadyPending, setStartReadyPending] = useState(false);
+  const [startNowMs, setStartNowMs] = useState(Date.now());
   const [drawRopeMode, setDrawRopeMode] = useState(false);
 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
@@ -327,6 +331,7 @@ export const App: React.FC = () => {
       setShowForfeitConfirm(false);
       setForfeitPending(false);
       setForfeitError(false);
+      setStartReadyPending(false);
 
       remoteClientRef.current!.connectWebSocket(
         wsUrl,
@@ -336,7 +341,18 @@ export const App: React.FC = () => {
           // Once a result exists, a late PLAYING frame is stale. Ignore it.
           if (onlineResultRef.current && snap.phase === 'PLAYING') return;
           setRemoteSnap(snap);
-          if (snap.phase === 'FINISHED') {
+          if (snap.phase === 'STARTING') {
+            // A rematch returns to STARTING. Clear the previous result only
+            // when the server confirms the new round.
+            setOnlineResult(null);
+            onlineResultRef.current = null;
+            onlineResultRecordedRef.current = false;
+            setInMatchMode('ONLINE');
+            setStatusBanner(null);
+            setShowPauseModal(false);
+            setShowForfeitConfirm(false);
+            setStartReadyPending(false);
+          } else if (snap.phase === 'FINISHED') {
             setInMatchMode('ONLINE');
             setStatusBanner(null);
           } else if (snap.phase === 'LOBBY') {
@@ -782,6 +798,17 @@ export const App: React.FC = () => {
     [engine, forceUpdate]
   );
 
+  // Smooth READY countdown driven by the server clock, not the device clock.
+  useEffect(() => {
+    if (remoteSnap?.phase !== 'STARTING') return;
+    const tick = () => {
+      setStartNowMs(remoteClientRef.current?.getServerNowMs() ?? Date.now());
+    };
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [remoteSnap?.phase, remoteSnap?.startRoundId]);
+
   // Live 1s countdown timer for Online matches
   useEffect(() => {
     if (inMatchMode !== 'ONLINE' || !remoteSnap?.turnDeadlineMs) {
@@ -884,6 +911,37 @@ export const App: React.FC = () => {
   );
   recordMatchProgressRef.current = recordMatchProgress;
 
+  // Authoritative pre-match intro: avatars, 10s countdown, READY on both
+  // devices, and server-owned auto-ready at 1 second left.
+  if (inMatchMode === 'ONLINE' && remoteSnap?.phase === 'STARTING') {
+    const client = remoteClientRef.current;
+    return (
+      <MatchStartIntro
+        snapshot={remoteSnap}
+        myUserId={client?.userId ?? ''}
+        serverNowMs={startNowMs}
+        readyPending={startReadyPending}
+        onReady={() => {
+          if (!client || startReadyPending) return;
+          setStartReadyPending(true);
+          void client
+            .sendMatchReady(true, remoteSnap.startRoundId)
+            .finally(() => setStartReadyPending(false));
+        }}
+        onCancel={() => {
+          if (!client) return;
+          setStartReadyPending(false);
+          void client.leaveLobby().then((left) => {
+            if (!left) return;
+            setRemoteSnap(null);
+            setInMatchMode('NONE');
+            setActiveTab('ROOMS');
+          });
+        }}
+      />
+    );
+  }
+
   // While the forfeit request is in flight, show a terminal pending screen.
   // No board, pause button, or second forfeit is reachable during this state.
   if (inMatchMode === 'ONLINE' && forfeitPending) {
@@ -930,9 +988,9 @@ export const App: React.FC = () => {
         myUserId={myId}
         pending={!onlineResult}
         onRematch={() => {
-          setOnlineResult(null);
-          onlineResultRef.current = null;
-          onlineResultRecordedRef.current = false;
+          // Keep the result visible until the server confirms the new STARTING
+          // round. A failed request therefore cannot drop the player to a board.
+          setStartReadyPending(false);
           remoteClientRef.current?.sendRematch();
         }}
         onExit={exitFinishedMatch}
@@ -1189,7 +1247,12 @@ export const App: React.FC = () => {
           }
           onPlaceMagnet={(xFp, yFp) => {
             setStatusBanner('Placing magnet — syncing...');
-            remoteClientRef.current?.sendPlaceMagnet(remoteSnap.currentTurn, xFp, yFp);
+            remoteClientRef.current?.sendPlaceMagnet(
+              remoteSnap.currentTurn,
+              xFp,
+              yFp,
+              computeSyncStateHash(remoteSnap.worldState)
+            );
           }}
           onDragPreview={(xFp, yFp, active) =>
             remoteClientRef.current?.sendDragPreview(remoteSnap.currentTurn, xFp, yFp, active)

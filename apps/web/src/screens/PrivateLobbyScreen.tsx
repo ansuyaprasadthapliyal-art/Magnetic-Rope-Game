@@ -382,7 +382,6 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
         {isHost ? (
           (() => {
             const notEnoughPlayers = snapshot.players.length < 2;
-            const allReady = snapshot.players.every((p) => p.isHost || p.ready);
             return (
               <button
                 type="button"
@@ -391,16 +390,12 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
                   flex: 1,
                   fontSize: '0.96rem',
                   letterSpacing: '0.04em',
-                  opacity: notEnoughPlayers || !allReady ? 0.65 : 1,
+                  opacity: notEnoughPlayers ? 0.65 : 1,
                 }}
-                disabled={notEnoughPlayers || !allReady}
+                disabled={notEnoughPlayers}
                 onClick={onStartMatch}
               >
-                {notEnoughPlayers
-                  ? 'WAITING FOR FRIEND TO JOIN...'
-                  : !allReady
-                  ? 'WAITING FOR FRIEND READY...'
-                  : 'START MATCH'}
+                {notEnoughPlayers ? 'WAITING FOR FRIEND TO JOIN...' : 'START MATCH'}
               </button>
             );
           })()

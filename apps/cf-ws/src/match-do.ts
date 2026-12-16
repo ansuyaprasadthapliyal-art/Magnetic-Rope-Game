@@ -6,10 +6,12 @@ import {
   validatePlacement,
   type MagnetVariantId,
 } from '@mrg/physics';
-import type {
-  MatchOverPayload,
-  RoomSnapshotPayload,
-  TurnSimulationPayload,
+import {
+  computeSyncStateHash,
+  enforceStartDeadline,
+  type MatchOverPayload,
+  type RoomSnapshotPayload,
+  type TurnSimulationPayload,
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from './env.js';
 import { verifyJwt, type RoomTokenClaims } from './jwt.js';
@@ -23,6 +25,7 @@ const MAX_RESUME_FRAMES = 80;
 const ROOM_SIM_KEY_PREFIX = 'room:sim:';
 const ROOM_DRAG_KEY_PREFIX = 'room:drag:';
 const ROOM_OVER_KEY_PREFIX = 'room:over:';
+const ROOM_EMOTE_KEY_PREFIX = 'room:emote:';
 const MAGNET_VARIANTS: MagnetVariantId[] = [
   'STANDARD',
   'HEAVY_PULL',
@@ -33,6 +36,7 @@ const MAGNET_VARIANTS: MagnetVariantId[] = [
 const roomSimKey = (roomId: string) => `${ROOM_SIM_KEY_PREFIX}${roomId}`;
 const roomDragKey = (roomId: string) => `${ROOM_DRAG_KEY_PREFIX}${roomId}`;
 const roomOverKey = (roomId: string) => `${ROOM_OVER_KEY_PREFIX}${roomId}`;
+const roomEmoteKey = (roomId: string) => `${ROOM_EMOTE_KEY_PREFIX}${roomId}`;
 const roomHeartbeatKey = (roomId: string, userId: string) => `room:hb:${roomId}:${userId}`;
 
 async function nextTurnDeadlineMs(
@@ -118,6 +122,12 @@ interface ResumeState {
   lastSeen: number;
 }
 
+interface StartAlarm {
+  roomId: string;
+  roundId: string;
+  atMs: number;
+}
+
 function toFixedPoint(value: unknown): number {
   const num = Number(value);
   return Number.isFinite(num) ? Math.round(num) : 0;
@@ -180,11 +190,18 @@ export class MatchDO extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     try {
+      const url = new URL(request.url);
+      const alarmMatch = url.pathname.match(
+        /^\/internal\/rooms\/([a-zA-Z0-9_-]{4,64})\/start-alarm$/
+      );
+      if (alarmMatch && request.method === 'POST') {
+        return await this.handleStartAlarmRequest(request, alarmMatch[1]);
+      }
+
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected WebSocket upgrade', { status: 426 });
       }
 
-      const url = new URL(request.url);
       const match = url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,64})$/);
       if (!match) {
         return new Response('Invalid room id', { status: 400 });
@@ -220,6 +237,75 @@ export class MatchDO extends DurableObject<Env> {
     } catch (error) {
       console.error('MatchDO upgrade failed', error);
       return new Response('MatchDO internal error', { status: 500 });
+    }
+  }
+
+  private async handleStartAlarmRequest(request: Request, roomId: string): Promise<Response> {
+    const deps = getRuntimeDeps(this.env, request.url);
+    if (request.headers.get('x-internal-secret') !== deps.jwtSecret) {
+      return new Response('FORBIDDEN', { status: 403 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      roundId?: string;
+      atMs?: number | null;
+    };
+    this.roomId = roomId;
+
+    if (body.atMs === null || !body.roundId) {
+      await this.ctx.storage.delete('startAlarm');
+      await this.ctx.storage.deleteAlarm();
+      return new Response(null, { status: 204 });
+    }
+
+    const atMs = Number(body.atMs);
+    if (!Number.isFinite(atMs) || !body.roundId) {
+      return new Response('INVALID_ALARM', { status: 400 });
+    }
+
+    const alarm: StartAlarm = { roomId, roundId: body.roundId, atMs };
+    await this.ctx.storage.put('startAlarm', alarm);
+    await this.ctx.storage.setAlarm(new Date(atMs));
+    return new Response(null, { status: 204 });
+  }
+
+  /** Durable Object alarm: guarantees the READY countdown ends in background tabs. */
+  async alarm(): Promise<void> {
+    const alarm = await this.ctx.storage.get<StartAlarm>('startAlarm');
+    if (!alarm) return;
+
+    const now = Date.now();
+    if (now < alarm.atMs - 1000) {
+      await this.ctx.storage.setAlarm(new Date(alarm.atMs));
+      return;
+    }
+    await this.ctx.storage.delete('startAlarm');
+    this.roomId = alarm.roomId;
+
+    const deps = getRuntimeDeps(this.env, await this.getOrigin());
+    let completed: RoomSnapshotPayload | null = null;
+    await withRoomLock(deps.store, alarm.roomId, async () => {
+      const raw = await deps.store.get(RedisKeys.roomState(alarm.roomId));
+      if (!raw) return;
+      const room = JSON.parse(raw) as RoomSnapshotPayload;
+      if (room.phase !== 'STARTING' || room.startRoundId !== alarm.roundId) return;
+      if (!enforceStartDeadline(room, Date.now())) return;
+
+      await Promise.all([
+        deps.store.set(RedisKeys.roomState(alarm.roomId), JSON.stringify(room), 7200),
+        deps.store.del(roomSimKey(alarm.roomId)),
+        deps.store.del(roomDragKey(alarm.roomId)),
+        deps.store.del(roomEmoteKey(alarm.roomId)),
+        deps.store.del(roomOverKey(alarm.roomId)),
+      ]);
+      completed = room;
+    });
+
+    if (completed) {
+      this.cachedRoom = completed;
+      this.roomLoadedAt = Date.now();
+      const seq = await this.nextSeq();
+      this.broadcast('MATCH_UPDATE', { snapshot: completed }, undefined, seq);
     }
   }
 
@@ -552,6 +638,41 @@ export class MatchDO extends DurableObject<Env> {
     const deps = getRuntimeDeps(this.env, await this.getOrigin());
     const roomId = this.roomId;
 
+    // Input-first broadcast: peers can start the deterministic animation
+    // before the authoritative simulation and persistence below finish.
+    // This is advisory only - the locked section still decides the result.
+    const preStateHash =
+      typeof payload.preStateHash === 'string' && payload.preStateHash.length > 0
+        ? payload.preStateHash.slice(0, 16)
+        : null;
+    let inputBroadcast = false;
+    if (preStateHash) {
+      const cached = this.cachedRoom;
+      const inputLooksValid =
+        cached &&
+        cached.phase === 'PLAYING' &&
+        cached.activePlayerId === session.userId &&
+        turn === cached.currentTurn;
+      if (inputLooksValid) {
+        const inputSeq = await this.nextSeq();
+        this.broadcast(
+          'INPUT_ACCEPTED',
+          {
+            turn,
+            playerId: session.userId,
+            xFp,
+            yFp,
+            variantId,
+            preStateHash,
+            serverTs: Date.now(),
+          },
+          ws,
+          inputSeq
+        );
+        inputBroadcast = true;
+      }
+    }
+
     const outcome = await withRoomLock(deps.store, roomId, async () => {
       const rawState = await deps.store.get(RedisKeys.roomState(roomId));
       if (!rawState) return { error: 'ROOM_NOT_FOUND' as const, status: 404 as const };
@@ -608,6 +729,7 @@ export class MatchDO extends DurableObject<Env> {
         snappedClusters: simResult.snappedClusters,
         pickedUpCount,
         updatedPlayerCounts: updatedCounts,
+        finalStateHash: computeSyncStateHash(simResult.finalState),
       };
 
       let matchOver: MatchOverPayload | null = null;
@@ -646,7 +768,17 @@ export class MatchDO extends DurableObject<Env> {
       return;
     }
     if ('error' in outcome) {
-      this.reject(ws, String(outcome.error ?? 'ACTION_FAILED'));
+      const reason = String(outcome.error ?? 'ACTION_FAILED');
+      if (inputBroadcast) {
+        const rejectSeq = await this.nextSeq();
+        this.broadcast(
+          'INPUT_REJECTED',
+          { turn, playerId: session.userId, reason },
+          ws,
+          rejectSeq
+        );
+      }
+      this.reject(ws, reason);
       return;
     }
 

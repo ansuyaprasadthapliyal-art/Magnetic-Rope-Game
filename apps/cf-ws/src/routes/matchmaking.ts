@@ -1,8 +1,14 @@
 import type { Hono } from 'hono';
 import { RedisKeys } from '@mrg/database/keys';
 import { createInitialWorldState, type RopeSize } from '@mrg/physics';
-import { PLAYER_COLORS, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
+import {
+  PLAYER_COLORS,
+  beginMatchStart,
+  type RoomConfig,
+  type RoomSnapshotPayload,
+} from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
+import { setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import {
   prepareMatchmakingRoomLocationHint,
@@ -78,7 +84,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
 
       const initialSnapshot: RoomSnapshotPayload = {
         roomId,
-        phase: 'PLAYING',
+        phase: 'LOBBY',
         config,
         players: [
           {
@@ -108,12 +114,20 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
         ],
         spectatorCount: 0,
         currentTurn: 1,
-        activePlayerId: opponentId,
-        turnDeadlineMs: Date.now() + config.turnTimerSec * 1000,
+        activePlayerId: null,
+        turnDeadlineMs: null,
         worldState: createInitialWorldState(config.ropeSize, config.surface),
       };
+      // Quick Match uses the same READY intro as private rooms.
+      const startRoundId = crypto.randomUUID();
+      const startedAt = Date.now();
+      beginMatchStart(initialSnapshot, opponentId, startRoundId, startedAt);
 
       await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(initialSnapshot), 7200);
+      await setMatchStartAlarm(c.env, deps.store, roomId, c.req.raw, {
+        roundId: startRoundId,
+        atMs: initialSnapshot.autoReadyAtMs ?? startedAt + 9000,
+      });
 
       const oppToken = await signJwt<RoomTokenClaims>(
         {
