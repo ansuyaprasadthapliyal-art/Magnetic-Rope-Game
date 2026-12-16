@@ -132,6 +132,7 @@ export const App: React.FC = () => {
     yFp: number;
     active: boolean;
   } | null>(null);
+  const [remoteEmote, setRemoteEmote] = useState<{ playerId: string; emoteId: string; ts: number } | null>(null);
   const [relayRttMs, setRelayRttMs] = useState<number | null>(null);
   const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
   const [rejoinCountdownSec, setRejoinCountdownSec] = useState<number | null>(null);
@@ -148,6 +149,7 @@ export const App: React.FC = () => {
     stones: Array<{ id: number; x: number; y: number; color: string }>;
     playerIndex: number;
   } | null>(null);
+  const remoteEmoteTimerRef = useRef<number | null>(null);
 
   const mmPollRef = useRef<number | null>(null);
 
@@ -266,6 +268,25 @@ export const App: React.FC = () => {
 
   const forceUpdate = useCallback(() => setRenderTick((t) => t + 1), []);
 
+  const sendQuickChat = useCallback((emoteId: string) => {
+    remoteClientRef.current?.sendEmote(emoteId);
+    const myId = remoteClientRef.current?.userId;
+    if (!myId) return;
+    setRemoteEmote({ playerId: myId, emoteId, ts: Date.now() });
+    if (remoteEmoteTimerRef.current !== null) window.clearTimeout(remoteEmoteTimerRef.current);
+    remoteEmoteTimerRef.current = window.setTimeout(() => {
+      setRemoteEmote((current) =>
+        current && current.playerId === myId && current.emoteId === emoteId ? null : current
+      );
+      remoteEmoteTimerRef.current = null;
+    }, 2600);
+  }, []);
+
+  const quickChatSenderName = remoteEmote
+    ? remoteSnap?.players.find((p) => p.id === remoteEmote.playerId)?.name ??
+      (remoteEmote.playerId === remoteClientRef.current?.userId ? 'You' : 'Opponent')
+    : null;
+
   // A finished match is terminal. Every path that declares a winner funnels
   // through here so stale relay/REST frames cannot repaint a playable board.
   const commitOnlineResult = useCallback((over: MatchOverPayload) => {
@@ -325,6 +346,11 @@ export const App: React.FC = () => {
       onlineResultRef.current = null;
       onlineResultRecordedRef.current = false;
       setRemoteDrag(null);
+      setRemoteEmote(null);
+      if (remoteEmoteTimerRef.current !== null) {
+        window.clearTimeout(remoteEmoteTimerRef.current);
+        remoteEmoteTimerRef.current = null;
+      }
       setOnlineTimerSec(null);
       setRejoinCountdownSec(null);
       setShowPauseModal(false);
@@ -454,6 +480,18 @@ export const App: React.FC = () => {
           );
         },
         onOpponentDrag: (drag) => setRemoteDrag(drag.active ? drag : null),
+        onEmote: (emote) => {
+          setRemoteEmote({ playerId: emote.playerId, emoteId: emote.emoteId, ts: Date.now() });
+          if (remoteEmoteTimerRef.current !== null) {
+            window.clearTimeout(remoteEmoteTimerRef.current);
+          }
+          remoteEmoteTimerRef.current = window.setTimeout(() => {
+            setRemoteEmote((current) =>
+              current && current.playerId === emote.playerId && current.emoteId === emote.emoteId ? null : current
+            );
+            remoteEmoteTimerRef.current = null;
+          }, 2600);
+        },
         onMatchOver: (over) => commitOnlineResult(over),
         onActionRejected: (reason) => setStatusBanner(`Rejected: ${reason}`),
         onConnectionStatus: (msg) => setStatusBanner(msg),
@@ -938,6 +976,9 @@ export const App: React.FC = () => {
             setActiveTab('ROOMS');
           });
         }}
+        onSendQuickChat={sendQuickChat}
+        quickChatSenderName={quickChatSenderName}
+        quickChatEmoteId={remoteEmote?.emoteId ?? null}
       />
     );
   }
@@ -964,6 +1005,9 @@ export const App: React.FC = () => {
           setForfeitPending(false);
           setForfeitError(false);
         }}
+        onSendQuickChat={sendQuickChat}
+        quickChatSenderName={quickChatSenderName}
+        quickChatEmoteId={remoteEmote?.emoteId ?? null}
       />
     );
   }
@@ -1005,6 +1049,9 @@ export const App: React.FC = () => {
           remoteClientRef.current?.sendRematch();
         }}
         onExit={exitFinishedMatch}
+        onSendQuickChat={sendQuickChat}
+        quickChatSenderName={quickChatSenderName}
+        quickChatEmoteId={remoteEmote?.emoteId ?? null}
       />
     );
   }
@@ -1240,7 +1287,10 @@ export const App: React.FC = () => {
           onPause={() => setShowPauseModal(true)}
           onChatOrMute={toggleMute}
           muted={muted}
-        />
+          onSendQuickChat={sendQuickChat}
+        quickChatSenderName={quickChatSenderName}
+        quickChatEmoteId={remoteEmote?.emoteId ?? null}
+      />
 
         <ArenaCanvas
           world={remoteSnap.worldState}
@@ -1408,7 +1458,7 @@ export const App: React.FC = () => {
         onExit={() => setShowIntro(true)}
       />
 
-      <main className="mrg-main">
+      <main className={activeTab === 'PLAY' ? 'mrg-main' : 'mrg-main mrg-main--tab'}>
         {activeTab === 'PLAY' && (
           <HomeHubScreen
             playerName={playerName}
@@ -1464,7 +1514,8 @@ export const App: React.FC = () => {
               onToggleReady={(r) => remoteClientRef.current?.sendReady(r)}
               onUpdateConfig={(patch) => remoteClientRef.current?.sendUpdateConfig(patch)}
               onStartMatch={() => remoteClientRef.current?.sendStartMatch()}
-              onSendEmote={(e) => remoteClientRef.current?.sendEmote(e)}
+              onSendEmote={sendQuickChat}
+              incomingEmote={remoteEmote}
             />
           ) : (
             <div className="mrg-container">

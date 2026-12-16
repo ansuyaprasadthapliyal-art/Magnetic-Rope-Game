@@ -1,8 +1,7 @@
 import React from 'react';
 
 /**
- * Sunlit floating sky-island backdrop using painterly 16:9 & 9:16 WebP artwork
- * matching the Sky-Island Cream/Beige reference mockups.
+ * Floating-island arena backdrop matching the final teal/emerald/cream design.
  */
 export const SkyIslandBackdrop: React.FC = () => {
   return (
@@ -15,30 +14,27 @@ export const SkyIslandBackdrop: React.FC = () => {
         zIndex: 0,
         pointerEvents: 'none',
         overflow: 'hidden',
-        background: '#bfe9f9',
+        background: '#0B3D3A',
       }}
     >
-      <picture style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-        <source media="(max-width: 767px) and (orientation: portrait)" srcSet="/ui/bg-portrait.webp" />
-        <img
-          src="/ui/bg-landscape.webp"
-          alt=""
-          decoding="async"
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            objectPosition: 'center center',
-            display: 'block',
-          }}
-        />
-      </picture>
+      <img
+        src="/assets/arena-hybrid.webp"
+        alt=""
+        decoding="async"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          objectPosition: '50% 62%',
+          display: 'block',
+        }}
+      />
       <div
         style={{
           position: 'absolute',
           inset: 0,
           background:
-            'radial-gradient(circle at 50% 42%, rgba(255, 252, 238, 0.14) 0%, rgba(255, 252, 238, 0) 65%)',
+            'linear-gradient(180deg, rgba(160,225,255,.42), rgba(217,247,228,.30) 48%, rgba(255,243,214,.48))',
         }}
       />
     </div>

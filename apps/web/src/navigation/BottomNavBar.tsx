@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  NavAchievementsIcon,
-  NavCustomizeIcon,
-  NavExitIcon,
-  NavHomeIcon,
-  NavProfileIcon,
-  NavTasksIcon,
-} from '../components/GameIcons';
+import { SpriteIcon, type SpriteIconName } from '../components/SpriteIcon';
 
 export type NavTab = 'PLAY' | 'ROOMS' | 'SOLO' | 'COLLECTION' | 'ACHIEVEMENTS' | 'PROFILE';
 
@@ -19,15 +12,14 @@ interface BottomNavBarProps {
 
 const ITEMS: Array<{
   id: NavTab;
-  mobileLabel: string;
-  railLabel: string;
-  Icon: React.FC<{ size?: number }>;
+  label: string;
+  icon: SpriteIconName;
 }> = [
-  { id: 'PLAY', mobileLabel: 'Home', railLabel: 'Home', Icon: NavHomeIcon },
-  { id: 'COLLECTION', mobileLabel: 'Customize', railLabel: 'Customize', Icon: NavCustomizeIcon },
-  { id: 'SOLO', mobileLabel: 'Daily Tasks', railLabel: 'Daily Tasks', Icon: NavTasksIcon },
-  { id: 'ACHIEVEMENTS', mobileLabel: 'Achievements', railLabel: 'Achievements', Icon: NavAchievementsIcon },
-  { id: 'PROFILE', mobileLabel: 'Profile', railLabel: 'Profile', Icon: NavProfileIcon },
+  { id: 'PLAY', label: 'Home', icon: 'home' },
+  { id: 'COLLECTION', label: 'Customize', icon: 'palette' },
+  { id: 'SOLO', label: 'Daily Tasks', icon: 'tasks' },
+  { id: 'ACHIEVEMENTS', label: 'Leaderboard', icon: 'leaderboard' },
+  { id: 'PROFILE', label: 'Profile', icon: 'user' },
 ];
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
@@ -38,9 +30,12 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   return (
     <nav className="mrg-nav" aria-label="Main Navigation">
+      <div className="mrg-nav-magnet" aria-hidden="true">
+        <SpriteIcon name="magnet" size={48} />
+      </div>
+
       {ITEMS.map((item) => {
         const isActive = activeTab === item.id || (item.id === 'PLAY' && activeTab === 'ROOMS');
-        const Icon = item.Icon;
         return (
           <button
             key={item.id}
@@ -48,16 +43,18 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             className={`mrg-nav-item ${isActive ? 'active' : ''}`}
             onClick={() => onSelectTab(item.id)}
           >
-            <span className="mrg-nav-icon-wrap" style={{ position: 'relative', display: 'inline-flex' }}>
-              <Icon size={21} />
-              {item.id === 'SOLO' && dailyBadgeCount > 0 && (
-                <span className="mrg-nav-badge">{dailyBadgeCount}</span>
-              )}
+            {item.id === 'SOLO' && dailyBadgeCount > 0 && (
+              <span className="mrg-nav-badge">{dailyBadgeCount}</span>
+            )}
+            <span className="mrg-nav-ic">
+              <SpriteIcon name={item.icon} size={25} />
             </span>
-            <span className="mrg-nav-label">{item.railLabel}</span>
+            <span className="mrg-nav-lbl">{item.label}</span>
           </button>
         );
       })}
+
+      <div className="mrg-nav-spacer" />
 
       {onExit && (
         <button
@@ -65,10 +62,10 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           className="mrg-nav-item mrg-nav-exit"
           onClick={onExit}
         >
-          <span className="mrg-nav-icon-wrap" style={{ display: 'inline-flex' }}>
-            <NavExitIcon size={20} />
+          <span className="mrg-nav-ic">
+            <SpriteIcon name="exit" size={25} />
           </span>
-          <span className="mrg-nav-label">Exit</span>
+          <span className="mrg-nav-lbl">Exit</span>
         </button>
       )}
     </nav>
