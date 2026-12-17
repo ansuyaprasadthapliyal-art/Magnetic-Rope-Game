@@ -35,3 +35,43 @@ export async function setMatchStartAlarm(
     // Poll-side deadline enforcement is the fallback if the DO is unreachable.
   }
 }
+
+export async function getLiveDoState(
+  env: Env,
+  store: WorkerKeyValueStore,
+  roomId: string,
+  request: Request
+): Promise<{ snapshot: unknown; lastSimulation: unknown } | null> {
+  try {
+    const locationHint = await readRoomLocationHint(store, roomId, request);
+    const stub = locationHint
+      ? env.ROOM_RELAY.getByName(roomId, { locationHint })
+      : env.ROOM_RELAY.getByName(roomId);
+    const res = await stub.fetch(
+      new Request(`https://relay.internal/internal/rooms/${roomId}/state`, { method: 'GET' })
+    );
+    if (res.status !== 200) return null;
+    return (await res.json()) as { snapshot: unknown; lastSimulation: unknown };
+  } catch {
+    return null;
+  }
+}
+
+export async function invalidateDoRoom(
+  env: Env,
+  store: WorkerKeyValueStore,
+  roomId: string,
+  request: Request
+): Promise<void> {
+  try {
+    const locationHint = await readRoomLocationHint(store, roomId, request);
+    const stub = locationHint
+      ? env.ROOM_RELAY.getByName(roomId, { locationHint })
+      : env.ROOM_RELAY.getByName(roomId);
+    await stub.fetch(
+      new Request(`https://relay.internal/internal/rooms/${roomId}/invalidate`, { method: 'POST' })
+    );
+  } catch {
+    // Ignore if DO is not active.
+  }
+}

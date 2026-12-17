@@ -291,3 +291,14 @@
   - Restored missing `.mrg-result-shell` / `.result-*` and `.mrg-start-shell` / `.start-*` CSS rules (and `:root` tokens `--mrg-gold-deep`, `--mrg-safe-*`) into `apps/web/src/styles.css` from commit `2eff715`, fixing the unstyled Match Complete and Match Start Intro screens while preserving the Home Hub and Dosely sidebar.
   - Added turn countdown timer (`localTimerSec`) + 5s right-side warning note + deterministic timeout auto-drop (`pickAutoDropPoint`) to Local Pass & Play in `apps/web/src/App.tsx`, and wired `turnTimerSec` (default 25s, plus 15s/25s/45s/Off selector in `OfflineSetupModal.tsx`) across `quickStartPassAndPlay`, `startBotMatch`, and `OfflineSetupModal`.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## DO In-Memory Match State & WebRTC P2P Fast-Path (Done)
+- **Phase A (Cut Redis Out of Active Matches):**
+  - `apps/cf-ws/src/match-do.ts`: `RoomRelayDO` now stores active `PLAYING` `RoomSnapshotPayload` and `TurnSimulationPayload` in DO memory + `ctx.storage` (`activeRoom`, `activeSim`), eliminating per-turn Redis `GET`/`SET`/`withRoomLock` calls and checking live WebSocket connections directly before Redis heartbeats. Flushes to Redis only on match end / non-`PLAYING` transitions.
+  - `apps/cf-ws/src/start-alarm.ts` & `apps/cf-ws/src/routes/rooms.ts`: Added `GET /internal/rooms/:roomId/state` and `POST /internal/rooms/:roomId/invalidate` so HTTP fallback reads live DO state and invalidates DO cache on HTTP `place`/`rematch`/`leave`.
+- **Phase B (WebRTC `RTCDataChannel` P2P + Automatic Fallback):**
+  - `apps/cf-ws/src/match-do.ts`: Added zero-DB `RTC_OFFER`, `RTC_ANSWER`, `RTC_ICE` forwarding between authenticated room sockets.
+  - `apps/web/src/engine/RemoteMatchClient.ts`: For 2-player matches, establishes a WebRTC `RTCDataChannel('mrg-fast')` using free public STUN (`stun.cloudflare.com:3478`, `stun.l.google.com:19302`) with a 3.5s fallback guard to `RoomRelayDO` WebSocket. Sends `DRAG_PREVIEW`, `EMOTE`, and optimistic `INPUT_ACCEPTED` packets directly P2P while keeping `RoomRelayDO` authoritative validation.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.

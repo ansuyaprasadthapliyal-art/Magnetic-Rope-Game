@@ -22,7 +22,7 @@ import {
   type TurnSimulationPayload,
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
-import { setMatchStartAlarm } from '../start-alarm.js';
+import { getLiveDoState, invalidateDoRoom, setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import {
   prepareRoomLocationHint,
@@ -385,6 +385,14 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     let snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
+    let doSimOverride: TurnSimulationPayload | null = null;
+    if (snapshot.phase === 'PLAYING') {
+      const doLive = await getLiveDoState(c.env, deps.store, roomId, c.req.raw);
+      if (doLive?.snapshot) {
+        snapshot = doLive.snapshot as RoomSnapshotPayload;
+        doSimOverride = (doLive.lastSimulation as TurnSimulationPayload | null) ?? null;
+      }
+    }
     await applyLiveConnectionFlags(deps.store, roomId, snapshot, claims.sub);
 
     let stateChanged = false;
@@ -651,7 +659,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({
       snapshot,
-      lastSimulation: simRaw ? (JSON.parse(simRaw) as TurnSimulationPayload) : null,
+      lastSimulation: doSimOverride ?? (simRaw ? (JSON.parse(simRaw) as TurnSimulationPayload) : null),
       dragPreview: dragRaw ? JSON.parse(dragRaw) : null,
       lastEmote,
       matchOver: overRaw ? (JSON.parse(overRaw) as MatchOverPayload) : null,
@@ -833,6 +841,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
     if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
     if ('error' in result) return c.json({ error: result.error }, result.status);
+    await invalidateDoRoom(c.env, deps.store, claims.roomId, c.req.raw);
     await setMatchStartAlarm(c.env, deps.store, claims.roomId, c.req.raw, {
       roundId: result.alarm.roundId,
       atMs: result.alarm.atMs,
@@ -941,6 +950,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
     if (!outcome) return c.json({ error: 'ROOM_BUSY' }, 503);
     if ('error' in outcome) return c.json({ error: outcome.error }, outcome.status);
+    await invalidateDoRoom(c.env, deps.store, claims.roomId, c.req.raw);
     return c.json(outcome);
   });
 
@@ -1029,6 +1039,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
 
     if (!result) return c.json({ error: 'ROOM_BUSY' }, 503);
     if ('error' in result) return c.json({ error: result.error }, result.status);
+    await invalidateDoRoom(c.env, deps.store, claims.roomId, c.req.raw);
     await setMatchStartAlarm(c.env, deps.store, claims.roomId, c.req.raw, {
       roundId: result.alarm.roundId,
       atMs: result.alarm.atMs,
@@ -1123,6 +1134,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     });
 
     if (!updatedSnapshot) return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
+    await invalidateDoRoom(c.env, deps.store, claims.roomId, c.req.raw);
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({ ok: true, matchOver, snapshot: updatedSnapshot });
   });

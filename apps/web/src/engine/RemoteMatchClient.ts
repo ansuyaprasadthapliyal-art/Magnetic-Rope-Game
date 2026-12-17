@@ -17,6 +17,7 @@ export interface RemoteClientCallbacks {
   onMatchOver: (over: MatchOverPayload) => void;
   onActionRejected: (reason: string) => void;
   onConnectionStatus: (msg: string) => void;
+  onEmote?: (emote: { id?: string; playerId: string; emoteId: string; ts?: number }) => void;
 }
 
 interface RoomActionResponse {
@@ -99,8 +100,16 @@ export class RemoteMatchClient {
   private lastSnapshot: RoomSnapshotPayload | null = null;
   private predictedSimTurn: number | null = null;
   private predictedSimHash: string | null = null;
+  private lastEmoteSeenKey = '';
+  private lastEmoteSyncKey = '';
+  private hasSeededPolledEmote = false;
+  private emoteSessionStartMs = 0;
   private onlineListener: (() => void) | null = null;
   private visibilityListener: (() => void) | null = null;
+  private rtcPc: RTCPeerConnection | null = null;
+  private rtcChannel: RTCDataChannel | null = null;
+  private rtcFallbackTimer: number | null = null;
+  private rtcOfferedRoomId: string | null = null;
 
   getRelayRttMs(): number | null {
     return this.lastRelayRttMs;
@@ -124,6 +133,7 @@ export class RemoteMatchClient {
     this.relayShouldReconnect = false;
     this.stopRelayReconnect();
     this.stopRelayPing();
+    this.closeWebRtc();
     if (this.relayWs) {
       this.relayWs.onclose = null;
       this.relayWs.close();
@@ -458,6 +468,10 @@ export class RemoteMatchClient {
     this.lastSnapshot = null;
     this.predictedSimTurn = null;
     this.predictedSimHash = null;
+    this.lastEmoteSeenKey = '';
+    this.lastEmoteSyncKey = '';
+    this.hasSeededPolledEmote = false;
+    this.emoteSessionStartMs = Date.now();
 
     if (this.activeRoomId) {
       this.saveActiveRoom({
@@ -654,6 +668,9 @@ export class RemoteMatchClient {
           this.activeCallbacks?.onOpponentDrag(msg.payload);
         }
         return;
+      case 'EMOTE':
+        this.handleIncomingEmote(msg.payload);
+        return;
       case 'MATCH_UPDATE':
         if (msg.payload?.snapshot) {
           this.clearPlaceFallback();
@@ -702,6 +719,16 @@ export class RemoteMatchClient {
           msg.payload?.resumed ? 'Session resumed' : 'Live sync connected'
         );
         this.sendRelay('PING', { sentAt: Date.now() });
+        this.maybeInitiateWebRtc();
+        return;
+      case 'RTC_OFFER':
+        void this.handleRtcOffer(msg.payload);
+        return;
+      case 'RTC_ANSWER':
+        void this.handleRtcAnswer(msg.payload);
+        return;
+      case 'RTC_ICE':
+        void this.handleRtcIce(msg.payload);
         return;
       case 'PONG': {
         const sentAt = Number(msg.payload?.sentAt);
@@ -804,6 +831,7 @@ export class RemoteMatchClient {
     if (this.lastConnectionsSeen) params.set('sinceConnections', this.lastConnectionsSeen);
     if (this.lastRejoinSeen) params.set('sinceRejoin', this.lastRejoinSeen);
     if (this.lastStartSeen) params.set('sinceStart', this.lastStartSeen);
+    if (this.lastEmoteSyncKey) params.set('sinceEmote', this.lastEmoteSyncKey);
 
     const requestStartedAt = Date.now();
     try {
@@ -838,6 +866,7 @@ export class RemoteMatchClient {
         snapshot: RoomSnapshotPayload;
         lastSimulation?: TurnSimulationPayload | null;
         dragPreview?: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean } | null;
+        lastEmote?: { id?: string; playerId: string; emoteId: string; ts?: number } | null;
         matchOver?: MatchOverPayload | null;
         serverNow?: number;
       };
@@ -860,10 +889,81 @@ export class RemoteMatchClient {
     }
   }
 
+  private parseIncomingEmote(raw: unknown): {
+    key: string;
+    id?: string;
+    playerId: string;
+    emoteId: string;
+    ts?: number;
+  } | null {
+    const emote = raw as {
+      id?: unknown;
+      playerId?: unknown;
+      emoteId?: unknown;
+      ts?: unknown;
+      serverTs?: unknown;
+    } | null;
+    const playerId = typeof emote?.playerId === 'string' ? emote.playerId : null;
+    const emoteId = typeof emote?.emoteId === 'string' ? emote.emoteId : null;
+    if (!playerId || !emoteId) return null;
+    const id = typeof emote?.id === 'string' && emote.id ? emote.id : undefined;
+    const ts = typeof emote?.ts === 'number'
+      ? emote.ts
+      : typeof emote?.serverTs === 'number'
+        ? emote.serverTs
+        : undefined;
+    return {
+      key: id ?? `${playerId}:${emoteId}:${ts ?? ''}`,
+      id,
+      playerId,
+      emoteId,
+      ts,
+    };
+  }
+
+  /**
+   * Keep /state polling aligned with the REST emote key. The first response
+   * seeds old emotes silently so reload/reconnect never replays them; emotes
+   * created after this session started remain visible even in the first poll.
+   */
+  private syncPolledEmote(raw: unknown): void {
+    const emote = this.parseIncomingEmote(raw);
+    const restKey = emote?.key ?? '';
+    this.lastEmoteSyncKey = restKey;
+    if (this.hasSeededPolledEmote) return;
+    this.hasSeededPolledEmote = true;
+    if (!emote) return;
+    const sentBeforeThisSession =
+      typeof emote.ts !== 'number' || emote.ts < this.emoteSessionStartMs - 1000;
+    if (sentBeforeThisSession) this.lastEmoteSeenKey = restKey;
+  }
+
+  private handleIncomingEmote(raw: unknown): void {
+    const emote = this.parseIncomingEmote(raw);
+    if (!emote) return;
+    if (typeof emote.ts === 'number' && Math.abs(this.getServerNowMs() - emote.ts) > 15000) {
+      // Consume stale keys so polling does not repeatedly return the same payload.
+      this.lastEmoteSeenKey = emote.key;
+      this.lastEmoteSyncKey = emote.key;
+      return;
+    }
+    if (emote.key === this.lastEmoteSeenKey) return;
+    this.lastEmoteSeenKey = emote.key;
+    this.lastEmoteSyncKey = emote.key;
+    if (emote.playerId === this.userId) return;
+    this.activeCallbacks?.onEmote?.({
+      id: emote.id,
+      playerId: emote.playerId,
+      emoteId: emote.emoteId,
+      ts: emote.ts,
+    });
+  }
+
   private applyPolledState(data: {
     snapshot?: RoomSnapshotPayload;
     lastSimulation?: TurnSimulationPayload | null;
     dragPreview?: { playerId: string; xFp: number; yFp: number; active: boolean; isValid: boolean } | null;
+    lastEmote?: { id?: string; playerId: string; emoteId: string; ts?: number } | null;
     matchOver?: MatchOverPayload | null;
   }): void {
     const cb = this.activeCallbacks;
@@ -918,6 +1018,10 @@ export class RemoteMatchClient {
       cb.onOpponentDrag(data.dragPreview);
     }
 
+    this.syncPolledEmote(data.lastEmote);
+    if (data.lastEmote) {
+      this.handleIncomingEmote(data.lastEmote);
+    }
     if (data.matchOver) this.lastMatchOver = data.matchOver;
 
     // A relay RESUME_SNAPSHOT can omit matchOver while REST state still has it.
@@ -1050,6 +1154,20 @@ export class RemoteMatchClient {
   }
 
   sendEmote(emoteId: string): void {
+    if (this.sendWebRtc('EMOTE', {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      playerId: this.userId,
+      emoteId,
+      ts: this.getServerNowMs(),
+    })) {
+      return;
+    }
+    // Prefer the live relay during PLAYING for low latency; REST polling will
+    // still deliver in lobby/STARTING when relay is not connected.
+    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+      this.sendRelay('SEND_EMOTE', { emoteId });
+      return;
+    }
     if (this.useHttpTransport || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
       void this.postRoomAction('emote', { emoteId });
       return;
@@ -1067,13 +1185,24 @@ export class RemoteMatchClient {
     const now = Date.now();
     if (now - this.lastDragSent < 70) return;
     this.lastDragSent = now;
+    const quantX = Math.round(xFp / 256) * 256;
+    const quantY = Math.round(yFp / 256) * 256;
+    if (this.sendWebRtc('DRAG_PREVIEW', {
+      playerId: this.userId,
+      turn,
+      xFp: quantX,
+      yFp: quantY,
+      active,
+    })) {
+      return;
+    }
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
       // The DO binds identity from the room token, so identity/proof fields
       // are redundant. Quantising drag coords also shortens every frame.
       this.sendRelay('DRAG_PREVIEW', {
         turn,
-        xFp: Math.round(xFp / 256) * 256,
-        yFp: Math.round(yFp / 256) * 256,
+        xFp: quantX,
+        yFp: quantY,
         active,
       });
       return;
@@ -1094,7 +1223,19 @@ export class RemoteMatchClient {
     };
 
     // Phase 2: the authenticated Durable Object is the primary input path.
-    // REST stays as a silent fallback if the socket rejects or drops the frame.
+    // If P2P DataChannel is open, also push INPUT_ACCEPTED directly (~15-40ms)
+    // while DO validates & persists in the background.
+    if (preStateHash && this.userId) {
+      this.sendWebRtc('INPUT_ACCEPTED', {
+        turn,
+        playerId: this.userId,
+        xFp,
+        yFp,
+        variantId: 'STANDARD',
+        preStateHash,
+        serverTs: Date.now(),
+      });
+    }
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.relayAuthenticated) {
       this.placeInFlight = true;
       this.pendingPlaceBody = body;
@@ -1187,6 +1328,7 @@ export class RemoteMatchClient {
     this.activeRoomToken = null;
     this.activeCallbacks = null;
     this.consecutivePollFailures = 0;
+    this.closeWebRtc();
     if (this.relayWs) {
       this.relayWs.onclose = null;
       this.relayWs.close();
@@ -1202,6 +1344,175 @@ export class RemoteMatchClient {
   private send(type: string, payload: unknown): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type, ts: Date.now(), payload }));
+    }
+  }
+
+  private sendWebRtc(type: string, payload: unknown): boolean {
+    if (!this.rtcChannel || this.rtcChannel.readyState !== 'open') return false;
+    try {
+      this.rtcChannel.send(JSON.stringify({ type, ts: Date.now(), payload }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private bindRtcChannel(ch: RTCDataChannel): void {
+    this.rtcChannel = ch;
+    ch.onopen = () => {
+      if (this.rtcFallbackTimer !== null) {
+        window.clearTimeout(this.rtcFallbackTimer);
+        this.rtcFallbackTimer = null;
+      }
+      this.activeCallbacks?.onConnectionStatus('P2P Fast Sync');
+    };
+    ch.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as WsEnvelope<any>;
+        if (msg.type === 'DRAG_PREVIEW' && msg.payload?.playerId !== this.userId) {
+          this.activeCallbacks?.onOpponentDrag(msg.payload);
+        } else if (msg.type === 'EMOTE') {
+          this.handleIncomingEmote(msg.payload);
+        } else if (msg.type === 'INPUT_ACCEPTED') {
+          this.maybePredictOpponentPlacement(msg.payload as PlaceInputAcceptedPayload);
+        }
+      } catch {
+        // Ignore malformed P2P frames.
+      }
+    };
+    ch.onclose = () => {
+      if (this.rtcChannel === ch) this.rtcChannel = null;
+    };
+  }
+
+  private createRtcPeer(): RTCPeerConnection | null {
+    if (typeof RTCPeerConnection === 'undefined') return null;
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'stun:stun.l.google.com:19302' },
+      ],
+    });
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && this.relayWs?.readyState === WebSocket.OPEN) {
+        this.sendRelay('RTC_ICE', { candidate: ev.candidate.toJSON() });
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        this.closeWebRtc();
+      }
+    };
+    return pc;
+  }
+
+  private maybeInitiateWebRtc(): void {
+    if (!this.activeRoomId || this.rtcPc || this.rtcOfferedRoomId === this.activeRoomId) return;
+    const snap = this.lastSnapshot;
+    if (!snap || snap.players.length !== 2) return;
+    const me = snap.players.find((p) => p.id === this.userId);
+    if (!me?.isHost) return;
+
+    const pc = this.createRtcPeer();
+    if (!pc) return;
+    this.rtcPc = pc;
+    this.rtcOfferedRoomId = this.activeRoomId;
+    const ch = pc.createDataChannel('mrg-fast', { ordered: true });
+    this.bindRtcChannel(ch);
+
+    this.rtcFallbackTimer = window.setTimeout(() => {
+      if (this.rtcChannel?.readyState !== 'open') {
+        this.closeWebRtc();
+      }
+    }, 3500);
+
+    void pc
+      .createOffer()
+      .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+      .then((offer) => {
+        if (this.relayWs?.readyState === WebSocket.OPEN) {
+          this.sendRelay('RTC_OFFER', { sdp: offer.sdp, type: offer.type });
+        }
+      })
+      .catch(() => {
+        this.closeWebRtc();
+      });
+  }
+
+  private async handleRtcOffer(payload: any): Promise<void> {
+    if (this.lastSnapshot?.players.length !== 2) return;
+    const sdp = payload?.signal?.sdp;
+    const type = payload?.signal?.type;
+    if (typeof sdp !== 'string' || typeof type !== 'string') return;
+    this.closeWebRtc();
+    const pc = this.createRtcPeer();
+    if (!pc) return;
+    this.rtcPc = pc;
+    pc.ondatachannel = (ev) => {
+      this.bindRtcChannel(ev.channel);
+    };
+    try {
+      await pc.setRemoteDescription({ type: type as RTCSdpType, sdp });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      if (this.relayWs?.readyState === WebSocket.OPEN) {
+        this.sendRelay('RTC_ANSWER', { sdp: answer.sdp, type: answer.type });
+      }
+    } catch {
+      this.closeWebRtc();
+    }
+  }
+
+  private async handleRtcAnswer(payload: any): Promise<void> {
+    const pc = this.rtcPc;
+    const sdp = payload?.signal?.sdp;
+    const type = payload?.signal?.type;
+    if (!pc || typeof sdp !== 'string' || typeof type !== 'string') return;
+    try {
+      await pc.setRemoteDescription({ type: type as RTCSdpType, sdp });
+    } catch {
+      this.closeWebRtc();
+    }
+  }
+
+  private async handleRtcIce(payload: any): Promise<void> {
+    const pc = this.rtcPc;
+    const candidate = payload?.signal?.candidate;
+    if (!pc || !candidate) return;
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch {
+      // Ignore late/invalid ICE candidates.
+    }
+  }
+
+  private closeWebRtc(): void {
+    this.rtcOfferedRoomId = null;
+    if (this.rtcFallbackTimer !== null) {
+      window.clearTimeout(this.rtcFallbackTimer);
+      this.rtcFallbackTimer = null;
+    }
+    if (this.rtcChannel) {
+      this.rtcChannel.onopen = null;
+      this.rtcChannel.onmessage = null;
+      this.rtcChannel.onclose = null;
+      try {
+        this.rtcChannel.close();
+      } catch {
+        // Ignore.
+      }
+      this.rtcChannel = null;
+    }
+    if (this.rtcPc) {
+      this.rtcPc.onicecandidate = null;
+      this.rtcPc.ondatachannel = null;
+      this.rtcPc.onconnectionstatechange = null;
+      try {
+        this.rtcPc.close();
+      } catch {
+        // Ignore.
+      }
+      this.rtcPc = null;
     }
   }
 }
