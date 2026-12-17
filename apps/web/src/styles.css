@@ -1080,7 +1080,7 @@ svg {
   .hub-desktop {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
     min-width: 0;
     width: 100%;
     height: 100%;
@@ -1193,7 +1193,7 @@ svg {
   .desk-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-    gap: 20px;
+    gap: 16px;
     align-items: stretch;
     flex: 1;
     min-height: 0;
@@ -1201,24 +1201,27 @@ svg {
 
   .desk-hero {
     position: relative;
-    border-radius: 30px;
+    border-radius: 28px;
     overflow: hidden;
     box-shadow: var(--shadow);
     border: 1.5px solid rgba(255, 255, 255, 0.7);
-    min-height: 360px;
+    min-height: 280px;
+    height: 100%;
   }
 
-  .desk-hero img {
+  .desk-hero img,
+  .desk-hero video {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 50% 74%;
+    object-position: 50% 62%;
+    display: block;
   }
 
   .desk-hero .hub-hero-shade {
-    background: linear-gradient(180deg, rgba(20, 110, 170, 0.22), rgba(20, 110, 170, 0) 44%, rgba(255, 255, 255, 0) 100%);
+    background: linear-gradient(180deg, rgba(20, 110, 170, 0.18), rgba(20, 110, 170, 0) 44%, rgba(255, 255, 255, 0) 100%);
   }
 
   .desk-hero .hub-title-block {
@@ -1236,8 +1239,9 @@ svg {
   .desk-panel {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
     justify-content: center;
+    min-height: 0;
   }
 
   .desk-panel .play-online-btn {
@@ -1568,10 +1572,34 @@ svg {
 }
 
 .dosely-ico-img {
-  width: 18px;
-  height: 18px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
   display: block;
+}
+
+.hub-toast-pill {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  z-index: 80;
+  background: rgba(6, 39, 35, 0.94);
+  color: #EFFFF6;
+  border: 1.5px solid rgba(124, 255, 203, 0.55);
+  border-radius: 999px;
+  padding: 10px 20px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  box-shadow: 0 14px 30px rgba(2, 24, 22, 0.42);
+  max-width: calc(100% - 32px);
+  text-align: center;
+}
+
+@media (min-width: 1024px) {
+  .hub-toast-pill {
+    bottom: 24px;
+  }
 }
 
 .dosely-snav__label {

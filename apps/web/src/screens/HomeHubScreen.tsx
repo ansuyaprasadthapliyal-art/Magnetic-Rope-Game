@@ -301,8 +301,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           {(statusMessage || tipBanner) && (
             <button
               type="button"
-              className="hub-card"
-              style={{ textAlign: 'center', fontWeight: 800, fontSize: '0.84rem' }}
+              className="hub-toast-pill"
               onClick={() => setTipBanner(null)}
             >
               {tipBanner || statusMessage}
@@ -345,9 +344,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             className="pill-card next-rank-pill"
             onClick={onOpenProfile}
           >
-            <span className="ic-circle">
-              <img src="/icons/ranking.svg" alt="" width={22} height={22} />
-            </span>
+            <img src="/icons/ranking.svg" alt="" width={40} height={40} style={{ flexShrink: 0 }} />
             <span>
               <small>Next Rank</small>
               <strong>{rankInfo.next ? rankInfo.next.name : 'Eternal Legend'}</strong>
@@ -581,8 +578,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
         {(statusMessage || tipBanner) && (
           <button
             type="button"
-            className="hub-card"
-            style={{ padding: '10px 16px', textAlign: 'center', fontWeight: 800, fontSize: '0.86rem' }}
+            className="hub-toast-pill"
             onClick={() => setTipBanner(null)}
           >
             {tipBanner || statusMessage}
