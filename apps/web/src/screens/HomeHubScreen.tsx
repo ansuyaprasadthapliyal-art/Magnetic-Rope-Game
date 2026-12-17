@@ -55,6 +55,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [tipBanner, setTipBanner] = useState<string | null>(null);
+  const [heroStaticFallback, setHeroStaticFallback] = useState(false);
 
   const rankInfo = getRankForLevel(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
@@ -104,6 +105,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             src="/assets/hero-loop-mobile.mp4"
             poster="/assets/arena-mobile.webp"
             alt="Floating island stone arena with braided green and sand magnetic rope"
+            onStaticFallback={setHeroStaticFallback}
           />
           <div className="hub-hero-shade" />
 
@@ -168,7 +170,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             </div>
           </div>
 
-          {renderTitleBlock(62)}
+          {heroStaticFallback && renderTitleBlock(62)}
 
           <button
             type="button"
@@ -407,9 +409,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               src="/assets/hero-loop-desktop.mp4"
               poster="/assets/arena-hybrid.webp"
               alt="Floating island stone arena with green and sand magnetic rope ring"
+              onStaticFallback={setHeroStaticFallback}
             />
             <div className="hub-hero-shade" />
-            {renderTitleBlock(70)}
+            {heroStaticFallback && renderTitleBlock(70)}
           </section>
 
           <section className="desk-panel">

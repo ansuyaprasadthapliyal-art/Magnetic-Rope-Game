@@ -5,6 +5,7 @@ interface LoopHeroVideoProps {
   poster: string;
   alt: string;
   className?: string;
+  onStaticFallback?: (isStatic: boolean) => void;
 }
 
 function shouldUseStaticFallback(): boolean {
@@ -34,10 +35,15 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
   poster,
   alt,
   className = '',
+  onStaticFallback,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [staticOnly] = useState<boolean>(() => shouldUseStaticFallback());
   const [videoFailed, setVideoFailed] = useState(false);
+
+  useEffect(() => {
+    onStaticFallback?.(staticOnly || videoFailed);
+  }, [staticOnly, videoFailed, onStaticFallback]);
 
   useEffect(() => {
     if (staticOnly || videoFailed) return;
