@@ -545,6 +545,7 @@ export const App: React.FC = () => {
     interpolatorRef.current = new KeyframeInterpolator();
     juiceRef.current.reset();
     pendingOfflineOutcomeRef.current = null;
+    localTurnTimerRef.current = { key: '', remaining: 0 };
     setBotDifficulty(difficulty);
     setLastSnapKeyframes(null);
     setShowOfflineSetup(false);
@@ -560,6 +561,7 @@ export const App: React.FC = () => {
       ropeSize,
       surface,
       magnetsPerPlayer,
+      turnTimerSec: turnTimerSec > 0 ? turnTimerSec : 25,
       playerCap: 2,
     };
     const players: PlayerSlot[] = [
@@ -595,6 +597,7 @@ export const App: React.FC = () => {
       ropeSize,
       surface,
       magnetsPerPlayer,
+      turnTimerSec: turnTimerSec > 0 ? turnTimerSec : 25,
       playerCap: 2,
     };
     const players: PlayerSlot[] = [
@@ -1698,6 +1701,7 @@ export const App: React.FC = () => {
           initialRopeSize={ropeSize}
           initialSurface={surface}
           initialMagnets={magnetsPerPlayer}
+          initialTurnTimerSec={turnTimerSec > 0 ? turnTimerSec : 25}
           onStart={startOfflineMatch}
           onClose={() => setShowOfflineSetup(false)}
         />

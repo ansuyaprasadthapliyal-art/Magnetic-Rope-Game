@@ -6,6 +6,7 @@ interface OfflineSetupModalProps {
   initialRopeSize: RopeSize;
   initialSurface: SurfaceTheme;
   initialMagnets: number;
+  initialTurnTimerSec?: number;
   onStart: (config: RoomConfig, players: PlayerSlot[], botDifficulty: BotDifficulty) => void;
   onClose: () => void;
 }
@@ -14,6 +15,7 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
   initialRopeSize,
   initialSurface,
   initialMagnets,
+  initialTurnTimerSec = 25,
   onStart,
   onClose,
 }) => {
@@ -21,6 +23,7 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
   const [ropeSize, setRopeSize] = useState<RopeSize>(initialRopeSize);
   const [surface, setSurface] = useState<SurfaceTheme>(initialSurface);
   const [magnetsPerPlayer, setMagnetsPerPlayer] = useState(initialMagnets);
+  const [turnTimerSec, setTurnTimerSec] = useState(initialTurnTimerSec);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('MEDIUM');
   const [botFlags, setBotFlags] = useState<boolean[]>([false, false, false, false, false, false]);
   const [names, setNames] = useState<string[]>([
@@ -38,6 +41,7 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
       ropeSize,
       surface,
       magnetsPerPlayer,
+      turnTimerSec,
       playerCap: playerCount,
     };
     const players: PlayerSlot[] = Array.from({ length: playerCount }, (_, i) => ({
@@ -233,14 +237,32 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
             >
               −
             </button>
-            <strong style={{ minWidth: '28px', textAlign: 'center' }}>{magnetsPerPlayer}</strong>
+            <span style={{ fontWeight: 800, minWidth: '28px', textAlign: 'center' }}>{magnetsPerPlayer}</span>
             <button
               type="button"
               className="btn-cream"
-              onClick={() => setMagnetsPerPlayer((m) => Math.min(20, m + 2))}
+              onClick={() => setMagnetsPerPlayer((m) => Math.min(18, m + 2))}
             >
               +
             </button>
+          </div>
+        </div>
+
+        {/* Turn Timer */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>Turn Timer</span>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {[15, 25, 45, 0].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className={turnTimerSec === sec ? 'btn-gold' : 'btn-cream'}
+                style={{ padding: '6px 10px', fontSize: '0.75rem' }}
+                onClick={() => setTurnTimerSec(sec)}
+              >
+                {sec === 0 ? 'Off' : `${sec}s`}
+              </button>
+            ))}
           </div>
         </div>
 
