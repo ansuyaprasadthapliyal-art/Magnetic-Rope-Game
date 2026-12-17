@@ -1278,6 +1278,7 @@ export const App: React.FC = () => {
           turnLabel={isMyTurn ? 'YOUR TURN' : `${activeOnlinePlayer?.name ?? 'OPPONENT'}'S TURN`}
           timerSec={turnPaused ? null : onlineTimerSec}
           turnPaused={turnPaused}
+          isMyTurn={isMyTurn}
           rejoinCountdownSec={rejoinCountdownSec}
           statusBanner={connectionBanner ?? statusBanner}
           footerLabel={`Online — ${remoteSnap.config.ropeSize} Arena — Classic Rules`}

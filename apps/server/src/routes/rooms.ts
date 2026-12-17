@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { RedisKeys, type KeyValueStore } from '@mrg/database';
 import {
   createInitialWorldState,
+  pickAutoDropPoint,
   placeMagnetAndSimulate,
   validatePlacement,
 } from '@mrg/physics';
@@ -240,7 +241,13 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
 
   app.get<{
     Params: { roomId: string };
-    Querystring: { sinceTurn?: string; sincePhase?: string; sincePlayers?: string; sinceReady?: string };
+    Querystring: {
+      sinceTurn?: string;
+      sincePhase?: string;
+      sincePlayers?: string;
+      sinceReady?: string;
+      sinceEmote?: string;
+    };
   }>('/v1/rooms/id/:roomId/state', async (req, reply) => {
     const claims = getRoomTokenClaims(req, deps.jwtSecret);
     if (!claims || claims.roomId !== req.params.roomId) {
@@ -271,6 +278,64 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
           Date.now() > room.turnDeadlineMs + 2500
         ) {
           const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
+          const activePlayer = room.players[curIdx];
+          const seed = (room.currentTurn + 1) * 2654435761 + room.worldState.magnets.length * 1013904223;
+          const autoPoint = activePlayer
+            ? pickAutoDropPoint(room.worldState, seed, 'STANDARD')
+            : null;
+
+          if (activePlayer && autoPoint && activePlayer.remainingMagnets > 0) {
+            activePlayer.remainingMagnets -= 1;
+            const simResult = placeMagnetAndSimulate(
+              room.worldState,
+              activePlayer.id,
+              autoPoint,
+              'STANDARD'
+            );
+            let pickedUpCount = 0;
+            for (const cluster of simResult.snappedClusters) {
+              pickedUpCount += cluster.length;
+            }
+            activePlayer.remainingMagnets += pickedUpCount;
+
+            const updatedCounts: Record<string, number> = {};
+            for (const p of room.players) {
+              updatedCounts[p.id] = p.remainingMagnets;
+            }
+
+            const simulation: TurnSimulationPayload = {
+              turn: room.currentTurn,
+              placedBy: activePlayer.id,
+              placement: { xFp: autoPoint.x, yFp: autoPoint.y, variantId: 'STANDARD' },
+              settledReason: simResult.settledReason,
+              totalTicks: simResult.totalTicks,
+              keyframes: simResult.keyframes,
+              snappedClusters: simResult.snappedClusters,
+              pickedUpCount,
+              updatedPlayerCounts: updatedCounts,
+            };
+
+            await Promise.all([
+              deps.store.set(roomSimKey(claims.roomId), JSON.stringify(simulation), 7200),
+              deps.store.del(roomDragKey(claims.roomId)),
+            ]);
+
+            if (activePlayer.remainingMagnets <= 0) {
+              activePlayer.remainingMagnets = 0;
+              room.phase = 'FINISHED';
+              room.activePlayerId = null;
+              room.turnDeadlineMs = null;
+              const matchOver: MatchOverPayload = {
+                winnerId: activePlayer.id,
+                reason: 'EMPTY_HAND',
+              };
+              await deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200);
+              await deps.store.set(RedisKeys.roomState(claims.roomId), JSON.stringify(room), 7200);
+              turnAutoAdvanced = true;
+              return room;
+            }
+          }
+
           const nextPlayer = room.players[(curIdx + 1) % room.players.length];
           room.currentTurn += 1;
           room.activePlayerId = nextPlayer.id;
@@ -286,24 +351,33 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
       }
     }
 
-    // Lightweight 204 No Content fast-path when room state hasn't changed
+    // Lightweight 204 No Content fast-path when room state hasn't changed.
+    // Emote changes must bypass 204 even when the snapshot itself is unchanged.
     const readyMask = snapshot.players.map((p) => (p.ready ? '1' : '0')).join('');
+    const emoteRaw = await deps.store.get(roomEmoteKey(claims.roomId));
+    const lastEmote = emoteRaw ? JSON.parse(emoteRaw) : null;
+    const emoteSyncKey = lastEmote?.id
+      ? String(lastEmote.id)
+      : lastEmote
+        ? `${String(lastEmote.playerId ?? '')}:${String(lastEmote.emoteId ?? '')}:${String(lastEmote.ts ?? '')}`
+        : '';
+    const sinceEmote = typeof req.query.sinceEmote === 'string' ? req.query.sinceEmote : undefined;
     if (
       !turnAutoAdvanced &&
       req.query.sincePhase === snapshot.phase &&
       req.query.sinceTurn === String(snapshot.currentTurn) &&
       req.query.sincePlayers === String(snapshot.players.length) &&
-      req.query.sinceReady === readyMask
+      req.query.sinceReady === readyMask &&
+      (sinceEmote === undefined || sinceEmote === emoteSyncKey)
     ) {
       void deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10);
       reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
       return reply.status(204).send();
     }
 
-    const [simRaw, dragRaw, emoteRaw, overRaw] = await Promise.all([
+    const [simRaw, dragRaw, overRaw] = await Promise.all([
       deps.store.get(roomSimKey(claims.roomId)),
       deps.store.get(roomDragKey(claims.roomId)),
-      deps.store.get(roomEmoteKey(claims.roomId)),
       deps.store.get(roomOverKey(claims.roomId)),
       deps.store.set(roomHeartbeatKey(claims.roomId, claims.sub), '1', 10),
     ]);
@@ -325,7 +399,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
       snapshot,
       lastSimulation: simRaw ? (JSON.parse(simRaw) as TurnSimulationPayload) : null,
       dragPreview: dragRaw ? JSON.parse(dragRaw) : null,
-      lastEmote: emoteRaw ? JSON.parse(emoteRaw) : null,
+      lastEmote,
       matchOver: overRaw ? (JSON.parse(overRaw) as MatchOverPayload) : null,
     });
   });

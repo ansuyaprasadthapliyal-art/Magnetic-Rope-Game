@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { RedisKeys } from '@mrg/database/keys';
 import type { WorkerKeyValueStore } from '@mrg/database/worker';
 import {
+  pickAutoDropPoint,
   placeMagnetAndSimulate,
   validatePlacement,
   type MagnetVariantId,
@@ -128,6 +129,12 @@ interface StartAlarm {
   atMs: number;
 }
 
+interface TurnAlarm {
+  roomId: string;
+  turn: number;
+  atMs: number;
+}
+
 function toFixedPoint(value: unknown): number {
   const num = Number(value);
   return Number.isFinite(num) ? Math.round(num) : 0;
@@ -196,6 +203,13 @@ export class MatchDO extends DurableObject<Env> {
       );
       if (alarmMatch && request.method === 'POST') {
         return await this.handleStartAlarmRequest(request, alarmMatch[1]);
+      }
+
+      const emoteMatch = url.pathname.match(
+        /^\/internal\/rooms\/([a-zA-Z0-9_-]{4,64})\/external-emote$/
+      );
+      if (emoteMatch && request.method === 'POST') {
+        return await this.handleExternalEmoteRequest(request, emoteMatch[1]);
       }
 
       if (request.headers.get('Upgrade') !== 'websocket') {
@@ -269,43 +283,229 @@ export class MatchDO extends DurableObject<Env> {
     return new Response(null, { status: 204 });
   }
 
-  /** Durable Object alarm: guarantees the READY countdown ends in background tabs. */
-  async alarm(): Promise<void> {
-    const alarm = await this.ctx.storage.get<StartAlarm>('startAlarm');
-    if (!alarm) return;
+  private async handleExternalEmoteRequest(request: Request, roomId: string): Promise<Response> {
+    const deps = getRuntimeDeps(this.env, request.url);
+    if (request.headers.get('x-internal-secret') !== deps.jwtSecret) {
+      return new Response('FORBIDDEN', { status: 403 });
+    }
 
-    const now = Date.now();
-    if (now < alarm.atMs - 1000) {
-      await this.ctx.storage.setAlarm(new Date(alarm.atMs));
+    const body = (await request.json().catch(() => ({}))) as {
+      id?: unknown;
+      playerId?: unknown;
+      emoteId?: unknown;
+      ts?: unknown;
+    };
+    if (
+      typeof body.id !== 'string' ||
+      typeof body.playerId !== 'string' ||
+      typeof body.emoteId !== 'string' ||
+      typeof body.ts !== 'number'
+    ) {
+      return new Response('INVALID_EMOTE', { status: 400 });
+    }
+
+    this.roomId = roomId;
+    const seq = await this.nextSeq();
+    this.broadcast(
+      'EMOTE',
+      {
+        id: body.id,
+        playerId: body.playerId,
+        emoteId: body.emoteId,
+        seq,
+        serverTs: body.ts,
+      },
+      undefined,
+      seq
+    );
+    return new Response(null, { status: 204 });
+  }
+
+  /** Durable Object alarm: guarantees the READY countdown ends in background tabs, and auto-drops on turn timeout. */
+  async alarm(): Promise<void> {
+    const startAlarm = await this.ctx.storage.get<StartAlarm>('startAlarm');
+    if (startAlarm) {
+      const alarm = startAlarm;
+      const now = Date.now();
+      if (now < alarm.atMs - 1000) {
+        await this.ctx.storage.setAlarm(new Date(alarm.atMs));
+        return;
+      }
+      await this.ctx.storage.delete('startAlarm');
+      this.roomId = alarm.roomId;
+
+      const deps = getRuntimeDeps(this.env, await this.getOrigin());
+      let completed: RoomSnapshotPayload | null = null;
+      await withRoomLock(deps.store, alarm.roomId, async () => {
+        const raw = await deps.store.get(RedisKeys.roomState(alarm.roomId));
+        if (!raw) return;
+        const room = JSON.parse(raw) as RoomSnapshotPayload;
+        if (room.phase !== 'STARTING' || room.startRoundId !== alarm.roundId) return;
+        if (!enforceStartDeadline(room, Date.now())) return;
+
+        await Promise.all([
+          deps.store.set(RedisKeys.roomState(alarm.roomId), JSON.stringify(room), 7200),
+          deps.store.del(roomSimKey(alarm.roomId)),
+          deps.store.del(roomDragKey(alarm.roomId)),
+          deps.store.del(roomEmoteKey(alarm.roomId)),
+          deps.store.del(roomOverKey(alarm.roomId)),
+        ]);
+        completed = room;
+      });
+
+      if (completed) {
+        const startedRoom = completed as RoomSnapshotPayload;
+        this.cachedRoom = startedRoom;
+        this.roomLoadedAt = Date.now();
+        const seq = await this.nextSeq();
+        this.broadcast('MATCH_UPDATE', { snapshot: startedRoom }, undefined, seq);
+        if (startedRoom.phase === 'PLAYING' && startedRoom.turnDeadlineMs !== null) {
+          const nextAlarm: TurnAlarm = {
+            roomId: alarm.roomId,
+            turn: startedRoom.currentTurn,
+            atMs: startedRoom.turnDeadlineMs,
+          };
+          await this.ctx.storage.put('turnAlarm', nextAlarm);
+          await this.ctx.storage.setAlarm(new Date(nextAlarm.atMs));
+        }
+      }
       return;
     }
-    await this.ctx.storage.delete('startAlarm');
-    this.roomId = alarm.roomId;
+
+    const turnAlarm = await this.ctx.storage.get<TurnAlarm>('turnAlarm');
+    if (!turnAlarm) return;
+
+    const now = Date.now();
+    if (now < turnAlarm.atMs - 250) {
+      await this.ctx.storage.setAlarm(new Date(turnAlarm.atMs));
+      return;
+    }
+    await this.ctx.storage.delete('turnAlarm');
+    this.roomId = turnAlarm.roomId;
 
     const deps = getRuntimeDeps(this.env, await this.getOrigin());
-    let completed: RoomSnapshotPayload | null = null;
-    await withRoomLock(deps.store, alarm.roomId, async () => {
-      const raw = await deps.store.get(RedisKeys.roomState(alarm.roomId));
+    let autoOutcome: {
+      room: RoomSnapshotPayload;
+      simulation: TurnSimulationPayload | null;
+      matchOver: MatchOverPayload | null;
+    } | null = null;
+
+    await withRoomLock(deps.store, turnAlarm.roomId, async () => {
+      const raw = await deps.store.get(RedisKeys.roomState(turnAlarm.roomId));
       if (!raw) return;
       const room = JSON.parse(raw) as RoomSnapshotPayload;
-      if (room.phase !== 'STARTING' || room.startRoundId !== alarm.roundId) return;
-      if (!enforceStartDeadline(room, Date.now())) return;
+      if (
+        room.phase !== 'PLAYING' ||
+        room.currentTurn !== turnAlarm.turn ||
+        room.turnDeadlineMs === null ||
+        Date.now() < room.turnDeadlineMs
+      ) {
+        return;
+      }
 
-      await Promise.all([
-        deps.store.set(RedisKeys.roomState(alarm.roomId), JSON.stringify(room), 7200),
-        deps.store.del(roomSimKey(alarm.roomId)),
-        deps.store.del(roomDragKey(alarm.roomId)),
-        deps.store.del(roomEmoteKey(alarm.roomId)),
-        deps.store.del(roomOverKey(alarm.roomId)),
-      ]);
-      completed = room;
+      const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
+      const activePlayer = room.players[curIdx];
+      const seed = (room.currentTurn + 1) * 2654435761 + room.worldState.magnets.length * 1013904223;
+      const autoPoint = activePlayer
+        ? pickAutoDropPoint(room.worldState, seed, 'STANDARD')
+        : null;
+
+      let simulation: TurnSimulationPayload | null = null;
+      let matchOver: MatchOverPayload | null = null;
+
+      if (activePlayer && autoPoint && activePlayer.remainingMagnets > 0) {
+        activePlayer.remainingMagnets -= 1;
+        const simResult = placeMagnetAndSimulate(
+          room.worldState,
+          activePlayer.id,
+          autoPoint,
+          'STANDARD'
+        );
+        let pickedUpCount = 0;
+        for (const cluster of simResult.snappedClusters) {
+          pickedUpCount += cluster.length;
+        }
+        activePlayer.remainingMagnets += pickedUpCount;
+
+        const updatedCounts: Record<string, number> = {};
+        for (const p of room.players) {
+          updatedCounts[p.id] = p.remainingMagnets;
+        }
+
+        simulation = {
+          turn: room.currentTurn,
+          placedBy: activePlayer.id,
+          placement: { xFp: autoPoint.x, yFp: autoPoint.y, variantId: 'STANDARD' },
+          settledReason: simResult.settledReason,
+          totalTicks: simResult.totalTicks,
+          keyframes: simResult.keyframes,
+          snappedClusters: simResult.snappedClusters,
+          pickedUpCount,
+          updatedPlayerCounts: updatedCounts,
+          finalStateHash: computeSyncStateHash(simResult.finalState),
+        };
+
+        await Promise.all([
+          deps.store.set(roomSimKey(turnAlarm.roomId), JSON.stringify(simulation), 7200),
+          deps.store.del(roomDragKey(turnAlarm.roomId)),
+        ]);
+
+        if (activePlayer.remainingMagnets <= 0) {
+          activePlayer.remainingMagnets = 0;
+          room.phase = 'FINISHED';
+          room.activePlayerId = null;
+          room.turnDeadlineMs = null;
+          room.rejoinDeadlines = {};
+          matchOver = { winnerId: activePlayer.id, reason: 'EMPTY_HAND' };
+          await deps.store.set(roomOverKey(turnAlarm.roomId), JSON.stringify(matchOver), 7200);
+          await deps.store.set(RedisKeys.roomState(turnAlarm.roomId), JSON.stringify(room), 7200);
+          autoOutcome = { room, simulation, matchOver };
+          return;
+        }
+      }
+
+      const nextPlayer = room.players[(curIdx + 1) % room.players.length];
+      room.currentTurn += 1;
+      room.activePlayerId = nextPlayer.id;
+      room.turnDeadlineMs = await nextTurnDeadlineMs(
+        deps.store,
+        turnAlarm.roomId,
+        room,
+        nextPlayer.id,
+        activePlayer?.id
+      );
+      await deps.store.set(RedisKeys.roomState(turnAlarm.roomId), JSON.stringify(room), 7200);
+      autoOutcome = { room, simulation, matchOver };
     });
 
-    if (completed) {
-      this.cachedRoom = completed;
+    if (autoOutcome) {
+      const outcome = autoOutcome as {
+        room: RoomSnapshotPayload;
+        simulation: TurnSimulationPayload | null;
+        matchOver: MatchOverPayload | null;
+      };
+      this.cachedRoom = outcome.room;
       this.roomLoadedAt = Date.now();
       const seq = await this.nextSeq();
-      this.broadcast('MATCH_UPDATE', { snapshot: completed }, undefined, seq);
+      this.broadcast(
+        'MATCH_UPDATE',
+        {
+          snapshot: outcome.room,
+          ...(outcome.simulation ? { lastSimulation: outcome.simulation } : {}),
+          ...(outcome.matchOver ? { matchOver: outcome.matchOver } : {}),
+        },
+        undefined,
+        seq
+      );
+      if (outcome.room.phase === 'PLAYING' && outcome.room.turnDeadlineMs !== null) {
+        const nextAlarm: TurnAlarm = {
+          roomId: turnAlarm.roomId,
+          turn: outcome.room.currentTurn,
+          atMs: outcome.room.turnDeadlineMs,
+        };
+        await this.ctx.storage.put('turnAlarm', nextAlarm);
+        await this.ctx.storage.setAlarm(new Date(nextAlarm.atMs));
+      }
     }
   }
 
@@ -760,6 +960,18 @@ export class MatchDO extends DurableObject<Env> {
         deps.store.del(roomDragKey(roomId)),
       ]);
 
+      if (room.phase === 'PLAYING' && room.turnDeadlineMs !== null) {
+        const nextAlarm: TurnAlarm = {
+          roomId,
+          turn: room.currentTurn,
+          atMs: room.turnDeadlineMs,
+        };
+        await this.ctx.storage.put('turnAlarm', nextAlarm);
+        await this.ctx.storage.setAlarm(new Date(nextAlarm.atMs));
+      } else {
+        await this.ctx.storage.delete('turnAlarm');
+      }
+
       return { room, simulation, matchOver };
     });
 
@@ -817,6 +1029,7 @@ export class MatchDO extends DurableObject<Env> {
     this.broadcast(
       'EMOTE',
       {
+        id: crypto.randomUUID(),
         playerId: session.userId,
         emoteId: typeof msg.payload?.emoteId === 'string' ? msg.payload.emoteId : '👍',
         seq,

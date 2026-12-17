@@ -1,4 +1,5 @@
-import { FP_ONE, fpClamp, fpDiv, fpMul } from './math/fixedPoint.js';
+import { FP_ONE, fpClamp, fpDiv, fpMul, toFp } from './math/fixedPoint.js';
+import { DeterministicRng } from './math/prng.js';
 import type { Vec2Fp } from './math/vec2Fp.js';
 import { MAGNET_PROFILES } from './presets.js';
 import type { MagnetVariantId, RopeState, WorldState } from './types.js';
@@ -99,4 +100,94 @@ export function validatePlacement(
   }
 
   return { valid: true };
+}
+
+// 16 unit-circle directions scaled to Q16.16 FP_ONE (65536) for 100% deterministic ring scanning.
+const AUTO_DROP_DIRS_FP: ReadonlyArray<readonly [number, number]> = [
+  [65536, 0],
+  [60547, 25080],
+  [46341, 46341],
+  [25080, 60547],
+  [0, 65536],
+  [-25080, 60547],
+  [-46341, 46341],
+  [-60547, 25080],
+  [-65536, 0],
+  [-60547, -25080],
+  [-46341, -46341],
+  [-25080, -60547],
+  [0, -65536],
+  [25080, -60547],
+  [46341, -46341],
+  [60547, -25080],
+];
+
+/**
+ * Deterministically selects a valid placement inside the rope for turn-timeout auto-drop.
+ * Scans concentric rings around the rope centroid with a seeded angular offset, then falls
+ * back to seeded bounding-box sampling if the interior is crowded.
+ */
+export function pickAutoDropPoint(
+  world: WorldState,
+  seed: number,
+  variantId: MagnetVariantId = 'STANDARD'
+): Vec2Fp | null {
+  const nodes = world.rope.nodes;
+  if (nodes.length === 0) return null;
+
+  let sumX = 0;
+  let sumY = 0;
+  let minX = nodes[0].pos.x;
+  let maxX = nodes[0].pos.x;
+  let minY = nodes[0].pos.y;
+  let maxY = nodes[0].pos.y;
+
+  for (const node of nodes) {
+    sumX += node.pos.x;
+    sumY += node.pos.y;
+    if (node.pos.x < minX) minX = node.pos.x;
+    if (node.pos.x > maxX) maxX = node.pos.x;
+    if (node.pos.y < minY) minY = node.pos.y;
+    if (node.pos.y > maxY) maxY = node.pos.y;
+  }
+
+  const cx = Math.trunc(sumX / nodes.length);
+  const cy = Math.trunc(sumY / nodes.length);
+  const rng = new DeterministicRng(seed);
+  const startDir = rng.nextInt(0, AUTO_DROP_DIRS_FP.length - 1);
+
+  if (validatePlacement(world, { x: cx, y: cy }, variantId).valid) {
+    return { x: cx, y: cy };
+  }
+
+  const ringRadii = [22, 44, 66, 88, 110, 132, 154, 176, 198];
+  for (const radius of ringRadii) {
+    const rFp = toFp(radius);
+    const dirOffset = (startDir + rng.nextInt(0, 3)) % AUTO_DROP_DIRS_FP.length;
+    for (let i = 0; i < AUTO_DROP_DIRS_FP.length; i++) {
+      const [dxFp, dyFp] = AUTO_DROP_DIRS_FP[(dirOffset + i) % AUTO_DROP_DIRS_FP.length];
+      const candidate: Vec2Fp = {
+        x: cx + fpMul(rFp, dxFp),
+        y: cy + fpMul(rFp, dyFp),
+      };
+      if (validatePlacement(world, candidate, variantId).valid) {
+        return candidate;
+      }
+    }
+  }
+
+  // Fallback: seeded random samples inside the rope bounding box
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  for (let attempt = 0; attempt < 48; attempt++) {
+    const candidate: Vec2Fp = {
+      x: minX + (rng.nextUint32() % spanX),
+      y: minY + (rng.nextUint32() % spanY),
+    };
+    if (validatePlacement(world, candidate, variantId).valid) {
+      return candidate;
+    }
+  }
+
+  return null;
 }

@@ -1,5 +1,8 @@
 import React from 'react';
 import type { PlayerSlot } from '@mrg/shared';
+import { QuickChatControl } from './QuickChatControl';
+import { QuickChatToast } from './QuickChatToast';
+import type { QuickEmoteId } from './quickChat';
 
 interface ActiveMatchHUDProps {
   players: PlayerSlot[];
@@ -8,6 +11,7 @@ interface ActiveMatchHUDProps {
   turnLabel: string;
   timerSec?: number | null;
   turnPaused?: boolean;
+  isMyTurn?: boolean;
   rejoinCountdownSec?: number | null;
   statusBanner: string | null;
   footerLabel: string;
@@ -17,6 +21,9 @@ interface ActiveMatchHUDProps {
   onPause: () => void;
   onChatOrMute: () => void;
   muted: boolean;
+  onSendQuickChat?: (emoteId: QuickEmoteId) => void;
+  quickChatSenderName?: string | null;
+  quickChatEmoteId?: string | null;
 }
 
 /**
@@ -31,6 +38,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   turnLabel,
   timerSec,
   turnPaused = false,
+  isMyTurn = true,
   rejoinCountdownSec = null,
   statusBanner,
   footerLabel,
@@ -40,6 +48,9 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   onPause,
   onChatOrMute,
   muted,
+  onSendQuickChat,
+  quickChatSenderName,
+  quickChatEmoteId,
 }) => {
   const p1 = players[0];
   const p2 = players[1];
@@ -297,26 +308,63 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
           )}
         </div>
 
-        {/* Top-Right Mute / Chat Button */}
-        <button
-          type="button"
-          className="bronze-pill"
-          onClick={onChatOrMute}
-          aria-label="Toggle Sound"
+        {/* Top-Right Quick Chat + Mute */}
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', pointerEvents: 'auto', flexShrink: 0 }}>
+          {onSendQuickChat && <QuickChatControl onSend={onSendQuickChat} compact />}
+          <button
+            type="button"
+            className="bronze-pill"
+            onClick={onChatOrMute}
+            aria-label="Toggle Sound"
+            style={{
+              width: '40px',
+              height: '40px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '1rem',
+              flexShrink: 0,
+            }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+      </div>
+
+      {onSendQuickChat && quickChatSenderName && quickChatEmoteId && (
+        <div style={{ position: 'absolute', top: 'max(78px, calc(env(safe-area-inset-top, 10px) + 68px))', right: '12px', zIndex: 25, pointerEvents: 'none' }}>
+          <QuickChatToast senderName={quickChatSenderName} emoteId={quickChatEmoteId} compact />
+        </div>
+      )}
+
+      {typeof timerSec === 'number' && timerSec > 0 && timerSec <= 5 && !turnPaused && isMyTurn && (
+        <div
+          role="status"
+          aria-live="polite"
           style={{
-            width: '40px',
-            height: '40px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '1rem',
-            pointerEvents: 'auto',
-            flexShrink: 0,
+            position: 'absolute',
+            top:
+              onSendQuickChat && quickChatSenderName && quickChatEmoteId
+                ? 'max(132px, calc(env(safe-area-inset-top, 10px) + 122px))'
+                : 'max(78px, calc(env(safe-area-inset-top, 10px) + 68px))',
+            right: '12px',
+            zIndex: 24,
+            maxWidth: '215px',
+            padding: '8px 12px',
+            borderRadius: '12px',
+            background: 'rgba(122, 24, 24, 0.92)',
+            border: '1px solid rgba(255, 196, 132, 0.55)',
+            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.35)',
+            color: '#fff6e8',
+            fontSize: '0.74rem',
+            fontWeight: 700,
+            lineHeight: 1.35,
+            pointerEvents: 'none',
           }}
         >
-          {muted ? '🔇' : '🔊'}
-        </button>
-      </div>
+          Place a magnet now! Otherwise 1 magnet will auto-drop in {timerSec}s.
+        </div>
+      )}
 
       {latencyMs !== undefined && (
         <div

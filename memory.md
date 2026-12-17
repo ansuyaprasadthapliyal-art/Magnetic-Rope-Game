@@ -213,3 +213,73 @@
 - **Legacy Node server (`apps/server`):** Mirrors the same flow (`/start`, `/match-ready`, `/rematch`, WS `MATCH_READY`, `start-timer.ts` with a per-room unref'd timer + pub/sub) so local dev and `npm test` exercise the real state machine. Tests updated: start → STARTING, both READY → PLAYING.
 - **Tests:** `packages/shared/test/start.test.ts` (9 cases: countdown, partial READY, double tap, stale round, auto-ready, deadline idempotency, solo guard, cancel, cache keys). Full suite 21/21 green.
 - **Status:** `DONE` — deployed Worker + Pages, production screenshot/bundle checks clean.
+
+---
+
+## Persistent Memory + Production Release (December 16, 2026)
+- **OpenCode persistence:** Created `AGENTS.md` at the project root so every new session automatically loads the handoff files and rules. It instructs the agent to read `memory.md` and `summary.md` first, maintain them after each task, run `typecheck/test/build`, and use Cloudflare (not Vercel) for new work.
+- **Cloudflare auth:** Authenticated Wrangler locally with OAuth for `ansuyaprasadthapliyal@gmail.com` (account `3e318a2afa61af3b67b76477f3513bcc`). Token scopes include Workers/Pages write.
+- **Worker deploy:** `npm.cmd --workspace @mrg/cf-ws run deploy` succeeded. Version ID `5b53ea46-397f-41ca-a747-1d210cac23a2`; deployed URL unchanged: `https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev`. Verified remote Worker bundle contains `INPUT_ACCEPTED`.
+- **Pages deploy:** `npx.cmd wrangler pages deploy apps/web/dist --project-name magnetic-rope-game --branch main` succeeded. Production deployment `081d80c3-0ff1-43b0-acee-9b47411f32eb`; canonical and latest deployments both point to it.
+- **Live checks:** `GET https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev/health` returned `200` with `{"ok":true,"edge":"cloudflare-workers","hasRedis":true,"hasNeonSql":true}`; `https://magnetic-rope-game.pages.dev/` returned `200 HTML`; new preview deployment URL also returned `200`.
+- **Status:** Input-first broadcast, authoritative READY intro, and all earlier phases are **LIVE in production**. Remaining work is live 2-device QA, Pages GitHub auto-deploy, retiring old Vercel project, and optional Android packaging.
+
+---
+
+## Phase 15 — Live 2-Device / Cross-Device QA (December 16, 2026)
+- **Scope:** Read-only production QA on Cloudflare Pages/Worker only. No deploys, no config/secret changes, no code changes.
+- **Production checks (PASS):** `GET https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev/health` -> `200` `{"ok":true,"edge":"cloudflare-workers","hasRedis":true,"hasNeonSql":true}`. `GET https://magnetic-rope-game.pages.dev/` -> `200 HTML`. Major referenced assets all returned `200` (icons, loader logo, manifest, JS/CSS bundles). No 404s observed in read-only checks. In-app browser console/network not attached in agent session; user was asked to report console/network errors.
+- **User-reported QA result (2-device/cross-device):** User reported "else all was good" across the Phase 15 checklist, except emotes. Detailed per-item console/network evidence/timestamps were not provided (user-reported PASS).
+  - Google auth (2 devices/accounts, reload persistence): PASS (user-reported)
+  - Quick Match (READY/STARTING intro, server-time countdown, both READY, correct order/turn): PASS (user-reported)
+  - Private Room (6-char code / /join/CODE, lobby, config sync, start READY flow): PASS (user-reported)
+  - READY/STARTING intro: PASS (user-reported)
+  - Input-first animation / latency (fast drop/snap, no double animation/jitter, no visible bad correction): PASS (user-reported)
+  - Turn timers (countdown, turn change after valid placement, stale/late old-round frames ignored): PASS (user-reported)
+  - Reconnect (reload during active match, correct room/board, no duplicate slot/lost turn): PASS (user-reported)
+  - Rematch (result screen, rematch request, new READY/STARTING round, old frames ignored): PASS (user-reported)
+  - Emotes / lobby UX: FAIL (user-reported; see bug below)
+  - Mobile/desktop layout (no overlap, bottom nav hides in match, no missing glyphs/broken icons): PASS (user-reported)
+- **Bug found (not fixed, no approval given):**
+  - **Title:** Quick Chat emote (👋) not visible on the other device in Private Room lobby
+  - **Severity:** LOW (social/lobby UX; does not block match flow)
+  - **Repro (user-reported):** In a Private Room lobby, tap the 💬 `QUICK CHAT` button (sends 👋). Other device/player does not see the emote.
+  - **Expected:** Other device shows a visible emote indicator/toast for the sender.
+  - **Actual:** Emote is not visible to the other device.
+  - **Device/browser/timestamp/console:** Not provided by user (needs capture if fixing). Agent observed from code: lobby button sends `👋` (`apps/web/src/screens/PrivateLobbyScreen.tsx`), client can send `SEND_EMOTE`/REST (`apps/web/src/engine/RemoteMatchClient.ts`), but no web handler/UI renders incoming `EMOTE`/`lastEmote` in `apps/web/src`.
+  - **Smallest safe proposed fix (not applied):** Add client receive/display path only — handle incoming `EMOTE` (and/or polled `lastEmote`) in `RemoteMatchClient`, surface via callback/state in `App.tsx`, render a small transient emote toast/badge in `PrivateLobbyScreen` (and optionally active-match HUD). No protocol/server changes expected.
+  - **User decision:** User explicitly said "so fix that emote one also" and approved the fix.
+- **Fix applied (web-only, minimal):** Added an incoming-emote display path without changing protocol/server/schema—`RemoteClientCallbacks.onEmote?`, relay `EMOTE` handling, REST `lastEmote` handling, stale-emote dedupe/filtering, transient emote state in `App.tsx`, and a small QUICK CHAT toast in `PrivateLobbyScreen.tsx` showing the sender name and emote for ~2.6s. Files changed: `apps/web/src/engine/RemoteMatchClient.ts`, `apps/web/src/App.tsx`, `apps/web/src/screens/PrivateLobbyScreen.tsx`.
+- **Verification after fix:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 10/10, shared 9/9, server 2/2 test files); `npm.cmd run build` PASS (`@mrg/web` Vite build clean, no errors).
+- **Deployment:** User explicitly approved deployment. Ran `npx.cmd wrangler pages deploy apps/web/dist --project-name magnetic-rope-game --branch main` successfully. New Pages production deployment: `f19c96d1-9822-4943-b285-28a79ebde7f9` (`https://f19c96d1.magnetic-rope-game.pages.dev`), replacing prior production `081d80c3-0ff1-43b0-acee-9b47411f32eb`. No Worker redeploy needed (web-only fix).
+- **Post-deploy checks:** Canonical `https://magnetic-rope-game.pages.dev/` served the new build asset `/assets/index-B_sW0GqO.js`; new JS/CSS assets returned `200`; Worker `/health` still returned `200` with `hasRedis:true, hasNeonSql:true`.
+- **Post-deploy re-QA:** User reported "quick chat is not working" after deployment. The previous web-only fix is therefore incomplete. User asked for a new plan and wants Quick Chat available inside every multiplayer game and custom room, not only the Private Room lobby.
+- **Likely causes found during follow-up plan review (now addressed by the revised implementation):**
+  1. REST `/state` 204 fast-path returns before reading `lastEmote` when snapshot fields are unchanged. Lobby polling supplies `sincePhase/sinceTurn/...`, so a new emote alone can be hidden by the 204 and never reach the client.
+  2. REST `/emote` stores `lastEmote` in Redis but does not proactively wake/broadcast to other clients; relay `EMOTE` broadcast only works when the authenticated relay WebSocket is open (normally during PLAYING).
+  3. The emote UI was added only to `PrivateLobbyScreen`, so it is absent during active Quick Match / Private Room matches and other online phases.
+- **Revised plan (applied and deployed):** Make Quick Chat a shared online feature: add `sinceEmote` to REST `/state` delta checks in Worker + legacy server and have the client send its last seen emote key; optionally wake relay clients on REST emote; create shared QuickChat UI/overlay used in lobby, STARTING, PLAYING, and result screens for Quick Match and Private Rooms; use stable custom emote IDs/SVG icons instead of OS-dependent emoji; add tests for 204-with-new-emote and lobby/match receive path; then verify typecheck/test/build and ask before any deploy.
+- **User approval:** User first said "yes" to the revised Quick Chat plan, then explicitly approved full deployment: "i am approving it fully go and get the shit done make it live on my website".
+- **Implementation completed:**
+  - REST `/state` in both Worker and legacy server now reads `lastEmote` before the 204 fast-path and requires `sinceEmote` to match before returning 204. Client sends `sinceEmote` and syncs it with the REST emote key on every poll.
+  - Worker REST `/emote` now wakes the room Durable Object via internal `/external-emote`; the DO broadcasts `EMOTE` to connected relay sockets. Relay `SEND_EMOTE` frames now include an `id`. REST polling remains the authoritative fallback.
+  - `RemoteMatchClient` dedupes relay/REST emotes by id, seeds emotes older than the current client session silently (no stale replay after reload/reconnect), uses server-clock-aware stale filtering, prefers relay when open, and falls back to REST otherwise.
+  - Shared Quick Chat is available in Private Room lobby, STARTING/READY intro, active match HUD, and result/rematch screens for online Quick Match and Private/Custom Rooms. It uses stable IDs (`wave`, `thumbs_up`, `fire`, `oops`) with inline SVG icons and maps the old raw `👋` to `wave` for backward compatibility.
+  - Files changed: `apps/cf-ws/src/routes/rooms.ts`, `apps/cf-ws/src/match-do.ts`, `apps/server/src/routes/rooms.ts`, `apps/server/test/api.test.ts`, `apps/web/src/engine/RemoteMatchClient.ts`, `apps/web/src/App.tsx`, `apps/web/src/screens/PrivateLobbyScreen.tsx`, `apps/web/src/components/ActiveMatchHUD.tsx`, `apps/web/src/components/MatchStartIntro.tsx`, `apps/web/src/components/MatchResultScreen.tsx`, plus new `apps/web/src/components/quickChat.ts`, `EmoteIcon.tsx`, `QuickChatControl.tsx`, `QuickChatToast.tsx`.
+- **Verification after implementation:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 10/10, shared 9/9, server 2/2 test files / 3 tests including new emote 204 test); `npm.cmd run build` PASS. New web bundle: `/assets/index-DFqZSXrf.js`.
+- **Deployment:** User explicitly approved full deployment. `npm.cmd --workspace @mrg/cf-ws run deploy` succeeded; Worker version `a606384f-9c45-4b26-9041-ccb586e2c1de`. `npx.cmd wrangler pages deploy apps/web/dist --project-name magnetic-rope-game --branch main` succeeded; Pages production deployment `7426820a-1cf5-4eef-aeb0-c04bf72a545c` (`https://7426820a.magnetic-rope-game.pages.dev`), replacing `f19c96d1-9822-4943-b285-28a79ebde7f9`.
+- **Post-deploy checks:** Worker `/health` returned `200` with `hasRedis:true, hasNeonSql:true`. The first canonical Pages HTML check hit a stale edge cache with `/assets/index-B_sW0GqO.js`; a no-cache refresh and an immediate repeat both served the new `/assets/index-DFqZSXrf.js`. New JS/CSS assets returned `200`.
+- **Next task:** User needs to re-test Quick Chat on two devices across Quick Match and Private Room lobby/STARTING/PLAYING/result screens on production. Do not start Phase 16/17/18 in this session.
+
+
+---
+
+## Timeout = Deterministic Auto-Drop & Future Sidebar How-To-Play (Done)
+- **Rules Chosen by User:**
+  1. **No manual Skip button** (prevents accidental misclicks).
+  2. **No 2-consecutive-timeout forfeit** and **no hybrid turn-timer speedup** — keep full **25s per turn** and allow comebacks regardless of magnet count.
+  3. **Timeout = Deterministic Auto-Drop:** When the 25s turn timer reaches `0`, the server (`MatchDO` alarm + REST `/state` fallback in `@mrg/cf-ws` and `@mrg/server`) deterministically picks a valid spot inside the rope via `pickAutoDropPoint` (`packages/physics/src/validation.ts`) and places 1 of the active player's magnets via `placeMagnetAndSimulate`, broadcasting/persisting `TurnSimulationPayload` and advancing the turn (or ending the match if hand empties).
+  4. **Right-Side Pre-Timeout Warning Note:** During the last `5s` of the active player's turn (`0 < timerSec <= 5` and `isMyTurn`), `ActiveMatchHUD.tsx` displays a compact non-blocking warning card on the right side of the match screen: `"Place a magnet now! Otherwise 1 magnet will auto-drop in Ns."`.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+- **Future UI Task (Later):** Add a transparent **"How to Play"** item in the left Dosely sidebar (`BottomNavBar.tsx` / `styles.css`).
+- **Status:** `DONE` (deployed to Cloudflare Worker + Pages).

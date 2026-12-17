@@ -3,6 +3,7 @@ import { RedisKeys } from '@mrg/database/keys';
 import type { WorkerKeyValueStore } from '@mrg/database/worker';
 import {
   createInitialWorldState,
+  pickAutoDropPoint,
   placeMagnetAndSimulate,
   validatePlacement,
 } from '@mrg/physics';
@@ -23,7 +24,11 @@ import {
 import { getRuntimeDeps, type Env } from '../env.js';
 import { setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
-import { prepareRoomLocationHint, rememberPlayerRegion } from '../region.js';
+import {
+  prepareRoomLocationHint,
+  readRoomLocationHint,
+  rememberPlayerRegion,
+} from '../region.js';
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const REJOIN_GRACE_MS = 90_000;
@@ -87,6 +92,40 @@ async function persistStartTransition(
     store.del(roomEmoteKey(roomId)),
     store.del(roomOverKey(roomId)),
   ]);
+}
+
+/**
+ * REST /emote is used in lobby/STARTING/result screens where the relay socket
+ * is not open. Wake the room DO so already-connected peers get the emote now;
+ * REST polling with sinceEmote remains the authoritative fallback.
+ */
+async function wakeRelayWithEmote(
+  env: Env,
+  store: WorkerKeyValueStore,
+  jwtSecret: string,
+  roomId: string,
+  request: Request,
+  payload: { id: string; playerId: string; emoteId: string; ts: number }
+): Promise<void> {
+  const locationHint = await readRoomLocationHint(store, roomId, request);
+  const stub = locationHint
+    ? env.ROOM_RELAY.getByName(roomId, { locationHint })
+    : env.ROOM_RELAY.getByName(roomId);
+
+  try {
+    await stub.fetch(
+      new Request(`https://relay.internal/internal/rooms/${roomId}/external-emote`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-internal-secret': jwtSecret,
+        },
+        body: JSON.stringify(payload),
+      })
+    );
+  } catch {
+    // Relay wake is best-effort; /state?sinceEmote delivers the emote anyway.
+  }
 }
 
 async function applyLiveConnectionFlags(
@@ -494,6 +533,65 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
               return room;
             }
             const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
+            const activePlayer = room.players[curIdx];
+            const seed = (room.currentTurn + 1) * 2654435761 + room.worldState.magnets.length * 1013904223;
+            const autoPoint = activePlayer
+              ? pickAutoDropPoint(room.worldState, seed, 'STANDARD')
+              : null;
+
+            if (activePlayer && autoPoint && activePlayer.remainingMagnets > 0) {
+              activePlayer.remainingMagnets -= 1;
+              const simResult = placeMagnetAndSimulate(
+                room.worldState,
+                activePlayer.id,
+                autoPoint,
+                'STANDARD'
+              );
+              let pickedUpCount = 0;
+              for (const cluster of simResult.snappedClusters) {
+                pickedUpCount += cluster.length;
+              }
+              activePlayer.remainingMagnets += pickedUpCount;
+
+              const updatedCounts: Record<string, number> = {};
+              for (const p of room.players) {
+                updatedCounts[p.id] = p.remainingMagnets;
+              }
+
+              const simulation: TurnSimulationPayload = {
+                turn: room.currentTurn,
+                placedBy: activePlayer.id,
+                placement: { xFp: autoPoint.x, yFp: autoPoint.y, variantId: 'STANDARD' },
+                settledReason: simResult.settledReason,
+                totalTicks: simResult.totalTicks,
+                keyframes: simResult.keyframes,
+                snappedClusters: simResult.snappedClusters,
+                pickedUpCount,
+                updatedPlayerCounts: updatedCounts,
+                finalStateHash: computeSyncStateHash(simResult.finalState),
+              };
+
+              await Promise.all([
+                deps.store.set(roomSimKey(roomId), JSON.stringify(simulation), 7200),
+                deps.store.del(roomDragKey(roomId)),
+              ]);
+
+              if (activePlayer.remainingMagnets <= 0) {
+                activePlayer.remainingMagnets = 0;
+                room.phase = 'FINISHED';
+                room.activePlayerId = null;
+                room.turnDeadlineMs = null;
+                room.rejoinDeadlines = {};
+                const matchOver: MatchOverPayload = {
+                  winnerId: activePlayer.id,
+                  reason: 'EMPTY_HAND',
+                };
+                await deps.store.set(roomOverKey(roomId), JSON.stringify(matchOver), 7200);
+                await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(room), 7200);
+                return room;
+              }
+            }
+
             const nextPlayer = room.players[(curIdx + 1) % room.players.length];
             room.currentTurn += 1;
             room.activePlayerId = nextPlayer.id;
@@ -520,6 +618,14 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     const deadlineKey = snapshot.turnDeadlineMs === null ? 'paused' : String(snapshot.turnDeadlineMs);
     const rejoinSyncKey = rejoinKey(snapshot);
     const startSyncKey = startReadyKey(snapshot);
+    const emoteRaw = await deps.store.get(roomEmoteKey(roomId));
+    const lastEmote = emoteRaw ? JSON.parse(emoteRaw) : null;
+    const emoteSyncKey = lastEmote?.id
+      ? String(lastEmote.id)
+      : lastEmote
+        ? `${String(lastEmote.playerId ?? '')}:${String(lastEmote.emoteId ?? '')}:${String(lastEmote.ts ?? '')}`
+        : '';
+    const sinceEmote = c.req.query('sinceEmote');
     if (
       !stateChanged &&
       c.req.query('sincePhase') === snapshot.phase &&
@@ -529,16 +635,16 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       c.req.query('sinceDeadline') === deadlineKey &&
       c.req.query('sinceConnections') === connectionMask &&
       c.req.query('sinceRejoin') === rejoinSyncKey &&
-      c.req.query('sinceStart') === startSyncKey
+      c.req.query('sinceStart') === startSyncKey &&
+      (sinceEmote === undefined || sinceEmote === emoteSyncKey)
     ) {
       c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
       return c.body(null, 204);
     }
 
-    const [simRaw, dragRaw, emoteRaw, overRaw] = await Promise.all([
+    const [simRaw, dragRaw, overRaw] = await Promise.all([
       deps.store.get(roomSimKey(roomId)),
       deps.store.get(roomDragKey(roomId)),
-      deps.store.get(roomEmoteKey(roomId)),
       deps.store.get(roomOverKey(roomId)),
     ]);
 
@@ -547,7 +653,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       snapshot,
       lastSimulation: simRaw ? (JSON.parse(simRaw) as TurnSimulationPayload) : null,
       dragPreview: dragRaw ? JSON.parse(dragRaw) : null,
-      lastEmote: emoteRaw ? JSON.parse(emoteRaw) : null,
+      lastEmote,
       matchOver: overRaw ? (JSON.parse(overRaw) as MatchOverPayload) : null,
       serverNow: Date.now(),
     });
@@ -875,6 +981,14 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       ts: Date.now(),
     };
     await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 6);
+    await wakeRelayWithEmote(
+      c.env,
+      deps.store,
+      deps.jwtSecret,
+      claims.roomId,
+      c.req.raw,
+      payload
+    );
     c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({ ok: true });
   });
