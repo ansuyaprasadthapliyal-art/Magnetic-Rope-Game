@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
+import { LoopHeroVideo } from '../components/LoopHeroVideo';
 import { SpriteIcon } from '../components/SpriteIcon';
 import {
   getRankForLevel,
@@ -98,9 +99,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
       {/* ==================== MOBILE & TABLET (< 1024px) ==================== */}
       <div className="hub-mobile">
         <section className="hero-wrap hub-hero">
-          <img
+          <LoopHeroVideo
             className="hub-hero-art"
-            src="/assets/arena-mobile.webp"
+            src="/assets/hero-loop-mobile.mp4"
+            poster="/assets/arena-mobile.webp"
             alt="Floating island stone arena with braided green and sand magnetic rope"
           />
           <div className="hub-hero-shade" />
@@ -136,7 +138,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 onClick={() => setTipBanner('Earn Diamonds by winning matches & 7-Day Streaks!')}
                 aria-label={`${progression.diamonds} gems`}
               >
-                <SpriteIcon name="gem" size={20} className="gem-ic" />
+                <img src="/icons/diamond.svg" alt="" width={20} height={20} className="gem-ic" />
                 <span>{progression.diamonds.toLocaleString()}</span>
                 <span className="hub-pill-plus">+</span>
               </button>
@@ -147,7 +149,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 onClick={() => setTipBanner('Earn Gold by playing matches & Daily Challenges!')}
                 aria-label={`${progression.gold} coins`}
               >
-                <SpriteIcon name="coin" size={20} className="coin-ic" />
+                <img src="/icons/coin.svg" alt="" width={20} height={20} className="coin-ic" />
                 <span>{progression.gold.toLocaleString()}</span>
                 <span className="hub-pill-plus">+</span>
               </button>
@@ -161,7 +163,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   setShowNotifs(false);
                 }}
               >
-                <SpriteIcon name="gear" size={24} />
+                <img src="/icons/setting-rounded.svg" alt="" width={24} height={24} />
               </button>
             </div>
           </div>
@@ -170,43 +172,32 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
 
           <button
             type="button"
-            className="play-online-btn"
+            className="img-action-btn img-play-btn play-online-overlay"
+            aria-label="Play Online — Challenge players worldwide"
             onClick={() => onStartQuickMatch(false)}
           >
-            <span className="play-ring">
-              <SpriteIcon name="play" size={24} />
-            </span>
-            <span className="play-text">
-              <span className="play-title">PLAY ONLINE</span>
-              <span className="play-sub">Challenge players worldwide</span>
-              <span className="online-dot">
-                <i />
-                Online
-              </span>
-            </span>
+            <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" />
           </button>
         </section>
 
         <div className="hub-below">
           <div className="hub-tiles">
-            <button type="button" className="hub-tile" onClick={onOpenOfflineSetup}>
-              <span className="ic-circle ic-mint">
-                <SpriteIcon name="gamepad" size={28} />
-              </span>
-              <span>
-                <h2>Local Play</h2>
-                <p>Play with friends nearby</p>
-              </span>
+            <button
+              type="button"
+              className="img-action-btn img-tile-btn"
+              aria-label="Local Play — Play with friends nearby"
+              onClick={onOpenOfflineSetup}
+            >
+              <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" />
             </button>
 
-            <button type="button" className="hub-tile" onClick={() => setShowJoinModal(true)}>
-              <span className="ic-circle ic-peach">
-                <SpriteIcon name="key" size={28} />
-              </span>
-              <span>
-                <h2>Private Room</h2>
-                <p>Create or join with code</p>
-              </span>
+            <button
+              type="button"
+              className="img-action-btn img-tile-btn"
+              aria-label="Private Room — Create or join with code"
+              onClick={() => setShowJoinModal(true)}
+            >
+              <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" />
             </button>
           </div>
 
@@ -256,7 +247,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           <section className="hub-card" aria-label="Game Setup">
             <div className="hub-card-head">
               <span className="ic-circle ic-mint">
-                <SpriteIcon name="gear" size={26} />
+                <img src="/icons/setting.svg" alt="" width={26} height={26} />
               </span>
               <span>
                 <h2>Game Setup</h2>
@@ -353,7 +344,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             onClick={onOpenProfile}
           >
             <span className="ic-circle">
-              <SpriteIcon name="trophy" size={23} />
+              <img src="/icons/ranking.svg" alt="" width={22} height={22} />
             </span>
             <span>
               <small>Next Rank</small>
@@ -369,7 +360,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             className="pill-card hub-pill"
             onClick={() => setTipBanner('Earn Diamonds by winning matches & 7-Day Streaks!')}
           >
-            <SpriteIcon name="gem" size={23} className="gem-ic" />
+            <img src="/icons/diamond.svg" alt="" width={22} height={22} className="gem-ic" />
             <span>{progression.diamonds.toLocaleString()}</span>
             <span className="hub-pill-plus">+</span>
           </button>
@@ -379,7 +370,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             className="pill-card hub-pill"
             onClick={() => setTipBanner('Earn Gold by playing matches & Daily Challenges!')}
           >
-            <SpriteIcon name="coin" size={23} className="coin-ic" />
+            <img src="/icons/coin.svg" alt="" width={22} height={22} className="coin-ic" />
             <span>{progression.gold.toLocaleString()}</span>
             <span className="hub-pill-plus">+</span>
           </button>
@@ -394,7 +385,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             }}
           >
             {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
-            <SpriteIcon name="bell" size={25} />
+            <img src="/icons/notification.svg" alt="" width={23} height={23} />
           </button>
 
           <button
@@ -406,14 +397,15 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               setShowNotifs(false);
             }}
           >
-            <SpriteIcon name="gear" size={25} />
+            <img src="/icons/setting-rounded.svg" alt="" width={24} height={24} />
           </button>
         </header>
 
         <div className="desk-grid">
           <section className="desk-hero">
-            <img
-              src="/assets/arena-hybrid.webp"
+            <LoopHeroVideo
+              src="/assets/hero-loop-desktop.mp4"
+              poster="/assets/arena-hybrid.webp"
               alt="Floating island stone arena with green and sand magnetic rope ring"
             />
             <div className="hub-hero-shade" />
@@ -423,41 +415,30 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           <section className="desk-panel">
             <button
               type="button"
-              className="play-online-btn"
+              className="img-action-btn img-play-btn"
+              aria-label="Play Online — Challenge players worldwide"
               onClick={() => onStartQuickMatch(false)}
             >
-              <span className="play-ring">
-                <SpriteIcon name="play" size={30} />
-              </span>
-              <span className="play-text">
-                <span className="play-title">PLAY ONLINE</span>
-                <span className="play-sub">Challenge players worldwide</span>
-                <span className="online-dot">
-                  <i />
-                  Online
-                </span>
-              </span>
+              <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" />
             </button>
 
             <div className="hub-tiles">
-              <button type="button" className="hub-tile" onClick={onQuickStartPassAndPlay}>
-                <span className="ic-circle ic-mint">
-                  <SpriteIcon name="gamepad" size={30} />
-                </span>
-                <span>
-                  <h2>Local Play</h2>
-                  <p>Play with friends nearby</p>
-                </span>
+              <button
+                type="button"
+                className="img-action-btn img-tile-btn"
+                aria-label="Local Play — Play with friends nearby"
+                onClick={onQuickStartPassAndPlay}
+              >
+                <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" />
               </button>
 
-              <button type="button" className="hub-tile" onClick={() => setShowJoinModal(true)}>
-                <span className="ic-circle ic-peach">
-                  <SpriteIcon name="key" size={30} />
-                </span>
-                <span>
-                  <h2>Private Room</h2>
-                  <p>Create or join with code</p>
-                </span>
+              <button
+                type="button"
+                className="img-action-btn img-tile-btn"
+                aria-label="Private Room — Create or join with code"
+                onClick={() => setShowJoinModal(true)}
+              >
+                <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" />
               </button>
             </div>
 
@@ -509,7 +490,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
           <section className="hub-card desk-setup-card" aria-label="Game Setup">
             <div className="hub-card-head">
               <span className="ic-circle ic-mint">
-                <SpriteIcon name="gear" size={26} />
+                <img src="/icons/setting.svg" alt="" width={26} height={26} />
               </span>
               <span>
                 <h2>Game Setup</h2>
