@@ -317,20 +317,28 @@ svg {
   display: none;
 }
 
+.sky-backdrop-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+  display: block;
+}
+
 .hub-mobile {
   position: relative;
   width: 100%;
   max-width: 680px;
   margin: 0 auto;
   min-height: 100%;
-  background: linear-gradient(180deg, #0A4A5E 0%, #0B5B52 52%, #07332F 100%);
-  box-shadow: 0 0 80px rgba(11, 61, 58, 0.35);
-  overflow: hidden;
+  background: transparent;
+  overflow: visible;
   padding-bottom: 24px;
 }
 
 .hub-hero {
   position: relative;
+  height: clamp(390px, 54dvh, 480px);
 }
 
 .hub-hero-art {
@@ -1199,41 +1207,9 @@ svg {
     min-height: 0;
   }
 
-  .desk-hero {
-    position: relative;
-    border-radius: 28px;
-    overflow: hidden;
-    box-shadow: var(--shadow);
-    border: 1.5px solid rgba(255, 255, 255, 0.7);
+  .desk-hero-spacer {
     min-height: 280px;
-    height: 100%;
-  }
-
-  .desk-hero img,
-  .desk-hero video {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: 50% 62%;
-    display: block;
-  }
-
-  .desk-hero .hub-hero-shade {
-    background: linear-gradient(180deg, rgba(20, 110, 170, 0.18), rgba(20, 110, 170, 0) 44%, rgba(255, 255, 255, 0) 100%);
-  }
-
-  .desk-hero .hub-title-block {
-    top: 18px;
-  }
-
-  .desk-hero .hub-t1 {
-    font-size: clamp(46px, 4.3vw, 68px);
-  }
-
-  .desk-hero .hub-t2 {
-    font-size: clamp(40px, 3.8vw, 58px);
+    pointer-events: none;
   }
 
   .desk-panel {
@@ -1582,7 +1558,7 @@ svg {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  top: max(12px, env(safe-area-inset-top, 12px));
   z-index: 80;
   background: rgba(6, 39, 35, 0.94);
   color: #EFFFF6;
@@ -1598,7 +1574,7 @@ svg {
 
 @media (min-width: 1024px) {
   .hub-toast-pill {
-    bottom: 24px;
+    top: 18px;
   }
 }
 
@@ -1899,8 +1875,8 @@ svg {
   padding: 0;
   border: none;
   background: transparent;
-  border-radius: 24px;
-  overflow: hidden;
+  border-radius: 0;
+  overflow: visible;
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 

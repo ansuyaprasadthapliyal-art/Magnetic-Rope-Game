@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
-import { LoopHeroVideo } from '../components/LoopHeroVideo';
-import { SpriteIcon } from '../components/SpriteIcon';
+import { CoralMagnetIcon, SpriteIcon } from '../components/SpriteIcon';
 import {
   getRankForLevel,
   xpNeededForLevel,
@@ -55,7 +54,6 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [tipBanner, setTipBanner] = useState<string | null>(null);
-  const [heroStaticFallback, setHeroStaticFallback] = useState(false);
 
   const rankInfo = getRankForLevel(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
@@ -80,35 +78,11 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
     </span>
   );
 
-  const renderTitleBlock = (magnetSize: number) => (
-    <div className="hub-title-block">
-      <div className="hub-magnet-logo" style={{ width: magnetSize, height: magnetSize }}>
-        <SpriteIcon name="magnet" size={magnetSize} />
-      </div>
-      <h1>
-        <span className="hub-t1">MAGNETIC</span>
-        <span className="hub-t2">ROPE GAME</span>
-      </h1>
-      <span className="hub-tagline">
-        CONNECT <i /> PULL <i /> SOLVE
-      </span>
-    </div>
-  );
-
   return (
     <>
       {/* ==================== MOBILE & TABLET (< 1024px) ==================== */}
       <div className="hub-mobile">
         <section className="hero-wrap hub-hero">
-          <LoopHeroVideo
-            className="hub-hero-art"
-            src="/assets/hero-loop-mobile.mp4"
-            poster="/assets/arena-mobile.webp"
-            alt="Floating island stone arena with braided green and sand magnetic rope"
-            onStaticFallback={setHeroStaticFallback}
-          />
-          <div className="hub-hero-shade" />
-
           <div className="hub-hero-top">
             <div className="hub-topbar">
               <button
@@ -165,12 +139,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   setShowNotifs(false);
                 }}
               >
-                <img src="/icons/setting-rounded.svg" alt="" width={24} height={24} />
+                <img src="/icons/setting-rounded.svg" alt="" width={28} height={28} />
               </button>
             </div>
           </div>
-
-          {heroStaticFallback && renderTitleBlock(62)}
 
           <button
             type="button"
@@ -248,9 +220,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
 
           <section className="hub-card" aria-label="Game Setup">
             <div className="hub-card-head">
-              <span className="ic-circle ic-mint">
-                <img src="/icons/setting.svg" alt="" width={26} height={26} />
-              </span>
+              <img src="/icons/setting.svg" alt="" width={46} height={46} style={{ flexShrink: 0 }} />
               <span>
                 <h2>Game Setup</h2>
                 <p>Choose your settings</p>
@@ -270,7 +240,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                         aria-pressed={active}
                         onClick={() => onChangeRopeSize(sz)}
                       >
-                        {active && <SpriteIcon name="magnet" size={16} />}
+                        <CoralMagnetIcon size={15} />
                         <span>{sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}</span>
                       </button>
                     );
@@ -384,7 +354,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             }}
           >
             {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
-            <img src="/icons/notification.svg" alt="" width={23} height={23} />
+            <img src="/icons/notification.svg" alt="" width={34} height={34} />
           </button>
 
           <button
@@ -396,21 +366,13 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               setShowNotifs(false);
             }}
           >
-            <img src="/icons/setting-rounded.svg" alt="" width={24} height={24} />
+            <img src="/icons/setting-rounded.svg" alt="" width={34} height={34} />
           </button>
         </header>
 
         <div className="desk-grid">
-          <section className="desk-hero">
-            <LoopHeroVideo
-              src="/assets/hero-loop-desktop.mp4"
-              poster="/assets/arena-hybrid.webp"
-              alt="Floating island stone arena with green and sand magnetic rope ring"
-              onStaticFallback={setHeroStaticFallback}
-            />
-            <div className="hub-hero-shade" />
-            {heroStaticFallback && renderTitleBlock(70)}
-          </section>
+          {/* Open transparent window over the full-page looping hero video */}
+          <div className="desk-hero-spacer" aria-hidden="true" />
 
           <section className="desk-panel">
             <button
@@ -489,9 +451,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
         <div className="desk-bottom">
           <section className="hub-card desk-setup-card" aria-label="Game Setup">
             <div className="hub-card-head">
-              <span className="ic-circle ic-mint">
-                <img src="/icons/setting.svg" alt="" width={26} height={26} />
-              </span>
+              <img src="/icons/setting.svg" alt="" width={46} height={46} style={{ flexShrink: 0 }} />
               <span>
                 <h2>Game Setup</h2>
                 <p>Choose your settings</p>
@@ -514,7 +474,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                         aria-pressed={active}
                         onClick={() => onChangeRopeSize(sz)}
                       >
-                        <SpriteIcon name="magnet" size={18} />
+                        <CoralMagnetIcon size={18} />
                         <span>{sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}</span>
                       </button>
                     );
