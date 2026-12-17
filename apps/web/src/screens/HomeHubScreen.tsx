@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
-import { CoralMagnetIcon, SpriteIcon } from '../components/SpriteIcon';
+import { SpriteIcon } from '../components/SpriteIcon';
 import {
   getRankForLevel,
   xpNeededForLevel,
@@ -32,11 +32,7 @@ interface HomeHubScreenProps {
 export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   playerName,
   avatarUrl,
-  ropeSize,
-  turnTimerSec,
   progression,
-  onChangeRopeSize,
-  onChangeTurnTimer,
   onOpenOfflineSetup,
   onQuickStartPassAndPlay,
   onStartQuickMatch,
@@ -218,56 +214,6 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             </button>
           </section>
 
-          <section className="hub-card" aria-label="Game Setup">
-            <div className="hub-card-head">
-              <img src="/icons/setting.svg" alt="" width={46} height={46} style={{ flexShrink: 0 }} />
-              <span>
-                <h2>Game Setup</h2>
-                <p>Choose your settings</p>
-              </span>
-            </div>
-            <div className="hub-setup-groups">
-              <div className="hub-setup-row">
-                <span className="hub-group-label">Board Size</span>
-                <div className="hub-chips" role="group" aria-label="Board size">
-                  {(['SMALL', 'MEDIUM', 'LARGE'] as RopeSize[]).map((sz) => {
-                    const active = ropeSize === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`hub-chip ${active ? 'selected' : ''}`}
-                        aria-pressed={active}
-                        onClick={() => onChangeRopeSize(sz)}
-                      >
-                        <CoralMagnetIcon size={15} />
-                        <span>{sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="hub-setup-row">
-                <span className="hub-group-label">
-                  <SpriteIcon name="clock" size={18} />
-                  Time Limit
-                </span>
-                <select
-                  aria-label="Time Limit"
-                  className="hub-time-select"
-                  value={turnTimerSec}
-                  onChange={(e) => onChangeTurnTimer(Number(e.target.value))}
-                >
-                  <option value={25}>25s Turn</option>
-                  <option value={45}>45s Turn</option>
-                  <option value={600}>10 Minutes</option>
-                  <option value={0}>No Limit</option>
-                </select>
-              </div>
-            </div>
-          </section>
-
           {(statusMessage || tipBanner) && (
             <button
               type="button"
@@ -445,93 +391,6 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 )}
               </button>
             </section>
-          </section>
-        </div>
-
-        <div className="desk-bottom">
-          <section className="hub-card desk-setup-card" aria-label="Game Setup">
-            <div className="hub-card-head">
-              <img src="/icons/setting.svg" alt="" width={46} height={46} style={{ flexShrink: 0 }} />
-              <span>
-                <h2>Game Setup</h2>
-                <p>Choose your settings</p>
-              </span>
-            </div>
-
-            <div className="hub-setup-groups">
-              <div>
-                <span className="hub-group-label" style={{ marginBottom: '6px' }}>
-                  Board Size
-                </span>
-                <div className="hub-chips" role="group" aria-label="Board size">
-                  {(['SMALL', 'MEDIUM', 'LARGE'] as RopeSize[]).map((sz) => {
-                    const active = ropeSize === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`hub-chip ${active ? 'selected' : ''}`}
-                        aria-pressed={active}
-                        onClick={() => onChangeRopeSize(sz)}
-                      >
-                        <CoralMagnetIcon size={18} />
-                        <span>{sz === 'SMALL' ? 'Small' : sz === 'MEDIUM' ? 'Medium' : 'Large'}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <span className="hub-group-label" style={{ marginBottom: '6px' }}>
-                  Time Limit
-                </span>
-                <select
-                  aria-label="Time Limit"
-                  className="hub-time-select"
-                  value={turnTimerSec}
-                  onChange={(e) => onChangeTurnTimer(Number(e.target.value))}
-                >
-                  <option value={25}>25s Turn</option>
-                  <option value={45}>45s Turn</option>
-                  <option value={600}>10 Minutes</option>
-                  <option value={0}>No Limit</option>
-                </select>
-              </div>
-            </div>
-          </section>
-
-          <section className="hub-card desk-lb-card" aria-label="Leaderboard">
-            <div className="hub-card-head">
-              <span className="ic-circle ic-gold">
-                <SpriteIcon name="trophy" size={26} />
-              </span>
-              <span>
-                <h2>Leaderboard</h2>
-                <p>Top Magnet Players</p>
-              </span>
-            </div>
-            <div className="lb-row">
-              <span className="avatar-stack" aria-hidden="true">
-                <span className="mini-av" style={{ background: 'linear-gradient(145deg,#1FA98A,#0B5B52)' }}>
-                  {playerName.slice(0, 1).toUpperCase()}
-                </span>
-                <span className="mini-av" style={{ background: 'linear-gradient(145deg,#FF8A5C,#D84A50)' }}>
-                  M
-                </span>
-                <span className="mini-av" style={{ background: 'linear-gradient(145deg,#FFB020,#E8890C)' }}>
-                  R
-                </span>
-              </span>
-              <button type="button" className="lb-btn" onClick={onOpenProfile}>
-                <span>
-                  Lv. {progression.level}
-                  <br />
-                  {rankInfo.current.name}
-                </span>
-                <SpriteIcon name="play" size={16} />
-              </button>
-            </div>
           </section>
         </div>
 
