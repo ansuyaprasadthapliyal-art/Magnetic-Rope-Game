@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   chooseBotPlacement,
   createCustomRopeState,
+  pickAutoDropPoint,
   validatePlacement,
   type BotDifficulty,
   type PhysicsKeyframe,
@@ -135,6 +136,8 @@ export const App: React.FC = () => {
   const [remoteEmote, setRemoteEmote] = useState<{ playerId: string; emoteId: string; ts: number } | null>(null);
   const [relayRttMs, setRelayRttMs] = useState<number | null>(null);
   const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
+  const [localTimerSec, setLocalTimerSec] = useState<number | null>(null);
+  const localTurnTimerRef = useRef<{ key: string; remaining: number }>({ key: '', remaining: 0 });
   const [rejoinCountdownSec, setRejoinCountdownSec] = useState<number | null>(null);
   const [joinInput, setJoinInput] = useState('');
 
@@ -863,6 +866,68 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [inMatchMode, remoteSnap?.turnDeadlineMs]);
 
+  // Live 1s countdown timer + deterministic auto-drop for Local Pass & Play matches
+  const localTurnKey =
+    inMatchMode === 'OFFLINE' && engine && engine.phase === 'PLAYING'
+      ? `${engine.activePlayerIndex}:${engine.players.map((p) => p.remainingMagnets).join(',')}`
+      : '';
+  const localIsBotTurn = Boolean(engine?.activePlayer.isBot);
+  const localIsAnimating = Boolean(engine?.isAnimatingTurn);
+  const localTimerLimit = engine?.config.turnTimerSec ?? 0;
+
+  useEffect(() => {
+    if (
+      inMatchMode !== 'OFFLINE' ||
+      !engine ||
+      engine.phase !== 'PLAYING' ||
+      localTimerLimit <= 0 ||
+      localIsBotTurn
+    ) {
+      localTurnTimerRef.current = { key: '', remaining: 0 };
+      setLocalTimerSec(null);
+      return;
+    }
+
+    if (localTurnTimerRef.current.key !== localTurnKey) {
+      localTurnTimerRef.current = { key: localTurnKey, remaining: localTimerLimit };
+    }
+    setLocalTimerSec(localTurnTimerRef.current.remaining);
+
+    if (localIsAnimating || showPauseModal) {
+      return;
+    }
+
+    const id = window.setInterval(() => {
+      const next = Math.max(0, localTurnTimerRef.current.remaining - 1);
+      localTurnTimerRef.current.remaining = next;
+      setLocalTimerSec(next);
+      if (next <= 0) {
+        window.clearInterval(id);
+        if (engine.phase !== 'PLAYING' || engine.isAnimatingTurn || engine.activePlayer.isBot) {
+          return;
+        }
+        const seed =
+          (engine.world.magnets.length + 1) * 2654435761 +
+          engine.activePlayerIndex * 1013904223;
+        const autoPoint = pickAutoDropPoint(engine.world, seed, 'STANDARD');
+        if (autoPoint) {
+          executeOfflinePlacement(autoPoint.x, autoPoint.y);
+        }
+      }
+    }, 1000);
+
+    return () => window.clearInterval(id);
+  }, [
+    inMatchMode,
+    engine,
+    localTurnKey,
+    localTimerLimit,
+    localIsBotTurn,
+    localIsAnimating,
+    showPauseModal,
+    executeOfflinePlacement,
+  ]);
+
   // 90s rejoin grace countdown. Uses the same server clock as the turn timer.
   useEffect(() => {
     if (
@@ -1071,6 +1136,9 @@ export const App: React.FC = () => {
           activePlayerIndex={engine.activePlayerIndex}
           totalMagnets={engine.config.magnetsPerPlayer}
           turnLabel={`${activePlayer.name.toUpperCase()}'S TURN`}
+          timerSec={localTimerSec}
+          turnPaused={showPauseModal}
+          isMyTurn={!activePlayer.isBot}
           statusBanner={
             activePlayer.isBot && !engine.isAnimatingTurn
               ? `${activePlayer.name} is thinking...`

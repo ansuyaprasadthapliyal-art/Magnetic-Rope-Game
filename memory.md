@@ -283,3 +283,11 @@
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
 - **Future UI Task (Later):** Add a transparent **"How to Play"** item in the left Dosely sidebar (`BottomNavBar.tsx` / `styles.css`).
 - **Status:** `DONE` (deployed to Cloudflare Worker + Pages).
+
+---
+
+## Restore Multiplayer Result/Intro CSS & Local Play Turn Timer (Done)
+- **Fixes Applied:**
+  - Restored missing `.mrg-result-shell` / `.result-*` and `.mrg-start-shell` / `.start-*` CSS rules (and `:root` tokens `--mrg-gold-deep`, `--mrg-safe-*`) into `apps/web/src/styles.css` from commit `2eff715`, fixing the unstyled Match Complete and Match Start Intro screens while preserving the Home Hub and Dosely sidebar.
+  - Added turn countdown timer (`localTimerSec`) + 5s right-side warning note + deterministic timeout auto-drop (`pickAutoDropPoint`) to Local Pass & Play in `apps/web/src/App.tsx`.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
