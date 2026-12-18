@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 112" width="100" height="112" role="img" aria-label="Online Warrior">
+  <defs>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#0369a1"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe97a"/><stop offset="1" stop-color="#ffb300"/></linearGradient>
+    <clipPath id="discClip"><circle cx="50" cy="46" r="32"/></clipPath>
+    <radialGradient id="ring" cx="0.35" cy="0.3" r="0.95"><stop offset="0" stop-color="#fff3a1"/><stop offset="0.6" stop-color="#ffd23d"/><stop offset="1" stop-color="#e88900"/></radialGradient>
+  </defs>
+  <polygon points="34,74 22,106 38,98 46,108 50,80" fill="#0ea5e9"/>
+  <polygon points="66,74 78,106 62,98 54,108 50,80" fill="#0ea5e9" opacity="0.82"/>
+  <circle cx="50" cy="46" r="40" fill="url(#ring)" stroke="#b96a00" stroke-width="2"/>
+  <circle cx="50" cy="46" r="33" fill="url(#disc)" stroke="#ffffff" stroke-width="2" stroke-opacity="0.65"/>
+  <ellipse cx="36" cy="24" rx="16" ry="7" fill="#ffffff" opacity="0.28" transform="rotate(-18 36 24)"/>
+  <g clip-path="url(#discClip)" transform="translate(50 46) scale(0.80) translate(-50 -46)"><circle cx="50" cy="46" r="26" fill="#4dd8f0" stroke="#0369a1" stroke-width="3"/><path d="M24 46 h52 M50 20 c10 8 10 44 0 52 M50 20 c-10 8-10 44 0 52" fill="none" stroke="#0369a1" stroke-width="2.5"/><path d="M42 36 v10 a8 8 0 0 0 16 0 V36 h-6 v10 a2 2 0 0 1 -4 0 V36Z" fill="#e63946"/></g>
+  <path d="M28 32 l1.8 4.5 4.5 1.8-4.5 1.8L28 44.6l-1.8-4.5-4.5-1.8 4.5-1.8Z" fill="#ffffff" opacity="0.9"/>
+  <path d="M72 56 l1.5 3.8 3.8 1.5-3.8 1.5L72 66.6l-1.5-3.8-3.8-1.5 3.8-1.5Z" fill="#ffffff" opacity="0.85"/>
+</svg>

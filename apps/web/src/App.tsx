@@ -44,6 +44,11 @@ import {
 import { useInputModality } from './hooks/useInputModality';
 import { BottomNavBar, type NavTab } from './navigation/BottomNavBar';
 import {
+  loadProfileExtras,
+  saveProfileExtras,
+  type ProfileExtrasState,
+} from './engine/achievements';
+import {
   MAGNET_SKINS,
   loadMagnetSkinsState,
   saveMagnetSkinsState,
@@ -109,6 +114,16 @@ export const App: React.FC = () => {
     setActiveMagnetSkin(loaded.equipped);
     return loaded;
   });
+  const [profileExtras, setProfileExtras] = useState<ProfileExtrasState>(() =>
+    loadProfileExtras(progression.loginStreak)
+  );
+  const updateProfileExtras = useCallback((patch: Partial<ProfileExtrasState>) => {
+    setProfileExtras((prev) => {
+      const next = { ...prev, ...patch };
+      saveProfileExtras(next);
+      return next;
+    });
+  }, []);
 
   const updateProgression = useCallback(
     (updater: (prev: PlayerProgressionState) => PlayerProgressionState) => {
@@ -1024,8 +1039,17 @@ export const App: React.FC = () => {
         );
         return next;
       });
+      updateProfileExtras({
+        recentMatch: {
+          opponent: opts.online ? 'Online Rival' : 'Local Arena',
+          arena: `${surface} Arena`,
+          won: opts.won,
+          goldEarned: opts.won ? 150 : 50,
+          timestamp: Date.now(),
+        },
+      });
     },
-    [updateProgression]
+    [updateProgression, updateProfileExtras, surface]
   );
   recordMatchProgressRef.current = recordMatchProgress;
 
@@ -1687,7 +1711,14 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'ACHIEVEMENTS' && (
-          <AchievementsScreen progression={progression} />
+          <AchievementsScreen
+            progression={progression}
+            unlockedSkinsCount={magnetSkins.unlocked.length}
+            bestStreak={profileExtras.bestStreak}
+            hasGoogleAuth={authUser?.provider === 'GOOGLE'}
+            privateRoomsHosted={profileExtras.privateRoomsHosted}
+            invitesSent={profileExtras.invitesSent}
+          />
         )}
 
         {activeTab === 'COLLECTION' && (
@@ -1734,9 +1765,61 @@ export const App: React.FC = () => {
             playerName={playerName}
             authUser={authUser}
             progression={progression}
-            onChangeName={setPlayerName}
+            profileExtras={profileExtras}
+            unlockedSkinsCount={magnetSkins.unlocked.length}
+            onSaveName={(name) => {
+              setPlayerName(name);
+              if (authUser?.provider === 'GOOGLE' && remoteClientRef.current) {
+                void remoteClientRef.current.updateProfileName(name).catch(() => {});
+              }
+            }}
+            onUpdateExtras={updateProfileExtras}
+            onToggleSound={() => {
+              const nextSound = !progression.soundEnabled;
+              soundEngine.muted = !nextSound;
+              setMuted(!nextSound);
+              updateProgression((prev) => ({ ...prev, soundEnabled: nextSound }));
+            }}
+            onToggleNotifications={() =>
+              updateProgression((prev) => ({ ...prev, hapticsEnabled: !prev.hapticsEnabled }))
+            }
+            onClaimDailyReward={() =>
+              updateProgression((prev) => {
+                if (prev.loginClaimedToday) return prev;
+                const dayIdx = (prev.loginStreak - 1) % 7;
+                const reward = LOGIN_REWARDS_7DAY[dayIdx];
+                return applyXpAndRewards(
+                  { ...prev, loginClaimedToday: true },
+                  { xp: 60, gold: reward.gold, diamonds: reward.diamonds }
+                );
+              })
+            }
+            onViewAllAchievements={() => setActiveTab('ACHIEVEMENTS')}
+            onInviteFriend={() => {
+              updateProfileExtras({
+                invitesSent: profileExtras.invitesSent + 1,
+                privateRoomsHosted: profileExtras.privateRoomsHosted + 1,
+              });
+              void handleCreatePrivateRoom();
+            }}
+            onShareProfile={() => {
+              updateProfileExtras({ invitesSent: profileExtras.invitesSent + 1 });
+              const shareText = `Challenge ${playerName} (Lv. ${progression.level}) in Magnetic Rope Game! ${window.location.origin}`;
+              if (navigator.share) {
+                void navigator.share({ title: 'Magnetic Rope Game', text: shareText, url: window.location.origin }).catch(() => {});
+              } else if (navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(shareText).catch(() => {});
+                setStatusBanner('Profile link copied to clipboard!');
+              }
+            }}
+            onOpenCustomize={() => setActiveTab('COLLECTION')}
             onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
             onLogout={handleLogout}
+            onDeleteAccount={() => {
+              localStorage.clear();
+              handleLogout();
+              window.location.reload();
+            }}
           />
         )}
       </main>

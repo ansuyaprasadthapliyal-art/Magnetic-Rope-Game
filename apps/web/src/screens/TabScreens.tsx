@@ -3,6 +3,13 @@ import type { BotDifficulty, SurfaceTheme } from '@mrg/physics';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
 import {
+  ACHIEVEMENTS_60,
+  PROFILE_FEATURED_IDS,
+  formatRelativeTime,
+  type AchievementCheckContext,
+  type ProfileExtrasState,
+} from '../engine/achievements';
+import {
   MAGNET_SKINS,
   MAGNET_SKIN_CATEGORIES,
   type MagnetSkinCategory,
@@ -156,8 +163,37 @@ export const SoloScreen: React.FC<{
 
 export const AchievementsScreen: React.FC<{
   progression: PlayerProgressionState;
-}> = ({ progression }) => {
+  unlockedSkinsCount?: number;
+  bestStreak?: number;
+  hasGoogleAuth?: boolean;
+  privateRoomsHosted?: number;
+  invitesSent?: number;
+}> = ({
+  progression,
+  unlockedSkinsCount = 1,
+  bestStreak = progression.loginStreak,
+  hasGoogleAuth = false,
+  privateRoomsHosted = 0,
+  invitesSent = 0,
+}) => {
   const rankInfo = getRankForLevel(progression.level);
+  const [filter, setFilter] = useState<'ALL' | 'UNLOCKED' | 'LOCKED'>('ALL');
+  const ctx: AchievementCheckContext = {
+    progression,
+    unlockedSkinsCount,
+    bestStreak: Math.max(bestStreak, progression.loginStreak),
+    hasGoogleAuth,
+    privateRoomsHosted,
+    invitesSent,
+  };
+  const evaluated = ACHIEVEMENTS_60.map((b) => ({
+    ...b,
+    unlocked: b.isUnlocked(ctx),
+  }));
+  const unlockedCount = evaluated.filter((b) => b.unlocked).length;
+  const visible = evaluated.filter((b) =>
+    filter === 'ALL' ? true : filter === 'UNLOCKED' ? b.unlocked : !b.unlocked
+  );
 
   return (
     <div className="mrg-container">
@@ -165,30 +201,45 @@ export const AchievementsScreen: React.FC<{
         ACHIEVEMENTS &amp; RANKS
       </h1>
 
-      <div className="parchment-card" style={{ padding: '14px' }}>
-        <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '8px' }}>
-          🏅 Standardized Milestone Badges
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '8px' }}>
-          {STANDARD_BADGES.map((b) => {
-            const unlocked = b.isUnlocked(progression);
-            return (
-              <div
-                key={b.id}
-                style={{
-                  padding: '10px',
-                  borderRadius: '12px',
-                  background: unlocked ? '#dff7d2' : '#f5efe0',
-                  border: unlocked ? '1.5px solid #2f8a3d' : '1px solid #d5c6a3',
-                  opacity: unlocked ? 1 : 0.65,
-                }}
+      <div className="parchment-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>
+            🏆 Achievement Badges ({unlockedCount}/{ACHIEVEMENTS_60.length})
+          </div>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {(['ALL', 'UNLOCKED', 'LOCKED'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={filter === tab ? 'btn-emerald' : 'btn-cream'}
+                style={{ padding: '5px 11px', fontSize: '0.72rem' }}
+                onClick={() => setFilter(tab)}
               >
-                <div style={{ fontSize: '1.3rem' }}>{b.icon}</div>
-                <div style={{ fontWeight: 800, fontSize: '0.78rem', marginTop: '2px' }}>{b.title}</div>
-                <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>{b.description}</div>
+                {tab === 'ALL' ? `All (${ACHIEVEMENTS_60.length})` : tab === 'UNLOCKED' ? `Unlocked (${unlockedCount})` : `Locked (${ACHIEVEMENTS_60.length - unlockedCount})`}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))', gap: '10px' }}>
+          {visible.map((b) => (
+            <div
+              key={b.id}
+              className={`profile-badge-item ${b.unlocked ? '' : 'is-locked'}`}
+              style={{
+                padding: '10px 8px',
+                borderRadius: '14px',
+                background: b.unlocked ? 'rgba(22, 199, 132, 0.12)' : 'rgba(255, 255, 255, 0.55)',
+                border: b.unlocked ? '1.5px solid #16C784' : '1px solid rgba(18, 48, 58, 0.12)',
+              }}
+            >
+              <div className="profile-badge-icon-wrap" style={{ width: '54px', height: '54px' }}>
+                <img src={b.svgUrl} alt={b.title} loading="lazy" />
+                {!b.unlocked && <span className="profile-badge-lock">🔒</span>}
               </div>
-            );
-          })}
+              <div style={{ fontWeight: 800, fontSize: '0.76rem', lineHeight: 1.2 }}>{b.title}</div>
+              <div style={{ fontSize: '0.66rem', color: 'var(--ink-muted)', lineHeight: 1.2 }}>{b.description}</div>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -381,110 +432,532 @@ export const CollectionScreen: React.FC<{
 
 export const ProfileScreen: React.FC<{
   playerName: string;
-  onChangeName: (name: string) => void;
+  onSaveName: (name: string) => void;
   authUser: AuthUserProfile | null;
   progression: PlayerProgressionState;
+  profileExtras: ProfileExtrasState;
+  unlockedSkinsCount: number;
+  onUpdateExtras: (patch: Partial<ProfileExtrasState>) => void;
+  onToggleSound: () => void;
+  onToggleNotifications: () => void;
+  onClaimDailyReward: () => void;
+  onViewAllAchievements: () => void;
+  onInviteFriend: () => void;
+  onShareProfile: () => void;
+  onOpenCustomize: () => void;
   onGoogleCredential: (credential: string) => void;
   onLogout: () => void;
-}> = ({ playerName, onChangeName, authUser, progression, onGoogleCredential, onLogout }) => {
+  onDeleteAccount: () => void;
+}> = ({
+  playerName,
+  onSaveName,
+  authUser,
+  progression,
+  profileExtras,
+  unlockedSkinsCount,
+  onUpdateExtras,
+  onToggleSound,
+  onToggleNotifications,
+  onClaimDailyReward,
+  onViewAllAchievements,
+  onInviteFriend,
+  onShareProfile,
+  onOpenCustomize,
+  onGoogleCredential,
+  onLogout,
+  onDeleteAccount,
+}) => {
   const rankInfo = getRankForLevel(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
+  const xpPct = Math.min(100, Math.round((progression.xp / Math.max(1, xpMax)) * 100));
+  const winRate =
+    progression.gamesPlayed > 0
+      ? Math.round((progression.gamesWon / progression.gamesPlayed) * 100)
+      : 0;
+  const bestStreak = Math.max(profileExtras.bestStreak, progression.loginStreak);
+  const dailyClaimed = progression.loginClaimedToday;
+
+  const [draftName, setDraftName] = useState(playerName);
+  const [nameSavedFlash, setNameSavedFlash] = useState(false);
+  const [privacyAgreed, setPrivacyAgreed] = useState(true);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const nameInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const ctx: AchievementCheckContext = {
+    progression,
+    unlockedSkinsCount,
+    bestStreak,
+    hasGoogleAuth: authUser?.provider === 'GOOGLE',
+    privateRoomsHosted: profileExtras.privateRoomsHosted,
+    invitesSent: profileExtras.invitesSent,
+  };
+  const featuredBadges = PROFILE_FEATURED_IDS.map(
+    (id) => ACHIEVEMENTS_60.find((a) => a.id === id) ?? ACHIEVEMENTS_60[0]
+  ).map((b) => ({ ...b, unlocked: b.isUnlocked(ctx) }));
+
+  const handleSave = () => {
+    const trimmed = draftName.trim();
+    if (!trimmed) return;
+    onSaveName(trimmed);
+    setNameSavedFlash(true);
+    window.setTimeout(() => setNameSavedFlash(false), 1600);
+  };
 
   return (
-    <div className="mrg-container">
-      <h1 className="hero-title-gold" style={{ fontSize: '1.5rem', textAlign: 'center' }}>
-        PLAYER PROFILE
+    <div className="profile-container">
+      <h1
+        className="hero-title-gold"
+        style={{
+          fontSize: '1.45rem',
+          textAlign: 'center',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+        }}
+      >
+        <span>🧲</span> PLAYER PROFILE
       </h1>
-      <div className="parchment-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '50px',
-              height: '50px',
-              borderRadius: '999px',
-              background: 'linear-gradient(135deg, #ffe066, #d97706)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '1.2rem',
-              overflow: 'hidden',
-            }}
-          >
-            {authUser?.avatarUrl ? (
-              <img
-                src={authUser.avatarUrl}
-                alt={playerName}
-                referrerPolicy="no-referrer"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            ) : (
-              playerName.slice(0, 1).toUpperCase()
-            )}
-          </div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '1rem' }}>{playerName}</div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              {rankInfo.current.icon} Lv. {progression.level} {rankInfo.current.name} • {progression.xp}/{xpMax} XP
+
+      <div className="profile-card">
+        {/* Hero Header */}
+        <div className="profile-hero">
+          <div className="profile-hero-left">
+            <div className="profile-avatar-wrap">
+              <div className="profile-avatar-ring">
+                <div className="profile-avatar-inner">
+                  {authUser?.avatarUrl ? (
+                    <img
+                      src={authUser.avatarUrl}
+                      alt={playerName}
+                      referrerPolicy="no-referrer"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    playerName.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="profile-avatar-edit"
+                aria-label="Edit display name"
+                onClick={() => nameInputRef.current?.focus()}
+              >
+                ✎
+              </button>
             </div>
-            <div style={{ fontSize: '0.72rem', fontWeight: 700, marginTop: '2px' }}>
-              🪙 {progression.gold.toLocaleString()} Gold • 💎 {progression.diamonds.toLocaleString()} Diamonds
+
+            <div className="profile-hero-meta">
+              <div className="profile-name-row">
+                <span className="profile-display-name">{playerName}</span>
+                <span className="profile-rank-pill">
+                  {rankInfo.current.icon} Lv. {progression.level} {rankInfo.current.name}
+                </span>
+              </div>
+              <div className="profile-xp-bar-row">
+                <div className="profile-xp-track">
+                  <div className="profile-xp-fill" style={{ width: `${xpPct}%` }} />
+                </div>
+                <span style={{ fontSize: '0.82rem' }}>⭐</span>
+              </div>
+              <div className="profile-xp-labels">
+                <span>
+                  {progression.xp.toLocaleString()} / {xpMax.toLocaleString()} XP
+                </span>
+                <span>Next: Lv. {progression.level + 1}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="profile-hero-right">
+            <div className="profile-currency-row">
+              <div className="profile-gold-pill">
+                <span>🪙</span>
+                <span>{progression.gold.toLocaleString()} Gold</span>
+              </div>
+              <div className="profile-diamond-pill">
+                <span>💎</span>
+                <span>{progression.diamonds.toLocaleString()} Diamonds</span>
+                <button
+                  type="button"
+                  onClick={onOpenCustomize}
+                  aria-label="Spend currencies in Customize"
+                  style={{
+                    width: '20px',
+                    height: '20px',
+                    borderRadius: '999px',
+                    background: '#F6C344',
+                    color: '#4A2B04',
+                    fontWeight: 900,
+                    fontSize: '0.8rem',
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="profile-actions-row">
+              <button
+                type="button"
+                className="btn-emerald"
+                style={{ padding: '8px 16px', fontSize: '0.8rem' }}
+                onClick={() => nameInputRef.current?.focus()}
+              >
+                ✎ Edit Profile
+              </button>
+              <button
+                type="button"
+                className="btn-cream"
+                style={{ padding: '8px 16px', fontSize: '0.8rem' }}
+                onClick={onShareProfile}
+              >
+                🔗 Share Profile
+              </button>
             </div>
           </div>
         </div>
 
-        <label style={{ fontSize: '0.76rem', fontWeight: 800 }}>
-          Display Name
-          <input
-            type="text"
-            value={playerName}
-            maxLength={20}
-            onChange={(e) => onChangeName(e.target.value)}
-            style={{
-              width: '100%',
-              marginTop: '4px',
-              padding: '9px 12px',
-              borderRadius: '10px',
-              border: '1.5px solid #d5c6a3',
-              background: '#fffdf7',
-              fontWeight: 700,
-              fontSize: '0.9rem',
-            }}
-          />
-        </label>
+        {/* 2-Column Body */}
+        <div className="profile-body-grid">
+          {/* Left Column */}
+          <div className="profile-col">
+            {/* Display Name */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 800 }}>Display Name</div>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  value={draftName}
+                  maxLength={20}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSave();
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    border: '1.5px solid #D9C9A5',
+                    background: '#FFFDF7',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    color: 'var(--ink-dark)',
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-emerald"
+                  style={{ padding: '10px 22px', fontSize: '0.84rem', borderRadius: '12px' }}
+                  onClick={handleSave}
+                >
+                  {nameSavedFlash ? 'Saved ✓' : 'Save'}
+                </button>
+              </div>
+            </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', textAlign: 'center' }}>
-          <div style={{ background: '#fffdf7', padding: '10px', borderRadius: '10px', border: '1px solid #dfd3b5' }}>
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{progression.gamesPlayed}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>Games</div>
+            {/* 4 Colored Stat Tiles */}
+            <div className="profile-stats-grid">
+              <div className="profile-stat-tile profile-stat-tile--games">
+                <span style={{ fontSize: '1.25rem' }}>🎮</span>
+                <div className="profile-stat-val">{progression.gamesPlayed}</div>
+                <div className="profile-stat-lbl">Games</div>
+              </div>
+              <div className="profile-stat-tile profile-stat-tile--wins">
+                <span style={{ fontSize: '1.25rem' }}>🏆</span>
+                <div className="profile-stat-val">{progression.gamesWon}</div>
+                <div className="profile-stat-lbl">Wins</div>
+              </div>
+              <div className="profile-stat-tile profile-stat-tile--rate">
+                <span style={{ fontSize: '1.25rem' }}>🎯</span>
+                <div className="profile-stat-val">{winRate}%</div>
+                <div className="profile-stat-lbl">Win Rate</div>
+              </div>
+              <div className="profile-stat-tile profile-stat-tile--streak">
+                <span style={{ fontSize: '1.25rem' }}>🔥</span>
+                <div className="profile-stat-val">{progression.loginStreak}d</div>
+                <div className="profile-stat-lbl">Streak</div>
+                <div style={{ fontSize: '0.64rem', fontWeight: 700, color: '#C05621' }}>
+                  Best: {bestStreak}d
+                </div>
+              </div>
+            </div>
+
+            {/* Achievements Preview (5 Featured SVG Badges) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>🏆 Achievements</div>
+                <button
+                  type="button"
+                  onClick={onViewAllAchievements}
+                  style={{
+                    background: 'transparent',
+                    color: '#0B7A54',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  View All &rsaquo;
+                </button>
+              </div>
+              <div className="profile-badges-row">
+                {featuredBadges.map((b) => (
+                  <div
+                    key={b.id}
+                    className={`profile-badge-item ${b.unlocked ? '' : 'is-locked'}`}
+                    title={b.description}
+                  >
+                    <div className="profile-badge-icon-wrap">
+                      <img src={b.svgUrl} alt={b.title} />
+                      {!b.unlocked && <span className="profile-badge-lock">🔒</span>}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 800, lineHeight: 1.15 }}>{b.title}</div>
+                    {!b.unlocked && (
+                      <div style={{ fontSize: '0.62rem', color: 'var(--ink-muted)' }}>Locked</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Settings & Privacy */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px', borderTop: '1px solid rgba(18, 48, 58, 0.08)' }}>
+              <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>⚙️ Settings &amp; Privacy</div>
+              <div className="profile-settings-grid">
+                <div className="profile-toggle-row">
+                  <span>🔊 Sound</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={progression.soundEnabled}
+                    className={`profile-switch ${progression.soundEnabled ? 'is-on' : ''}`}
+                    onClick={onToggleSound}
+                  >
+                    <span className="profile-switch-knob" />
+                  </button>
+                </div>
+                <div className="profile-toggle-row">
+                  <span>🎵 Music</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={profileExtras.musicEnabled}
+                    className={`profile-switch ${profileExtras.musicEnabled ? 'is-on' : ''}`}
+                    onClick={() => onUpdateExtras({ musicEnabled: !profileExtras.musicEnabled })}
+                  >
+                    <span className="profile-switch-knob" />
+                  </button>
+                </div>
+                <div className="profile-toggle-row">
+                  <span>🔔 Notifications</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={progression.hapticsEnabled}
+                    className={`profile-switch ${progression.hapticsEnabled ? 'is-on' : ''}`}
+                    onClick={onToggleNotifications}
+                  >
+                    <span className="profile-switch-knob" />
+                  </button>
+                </div>
+                <div className="profile-toggle-row">
+                  <span>🌐 Public Profile</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={profileExtras.publicProfile}
+                    className={`profile-switch ${profileExtras.publicProfile ? 'is-on' : ''}`}
+                    onClick={() => onUpdateExtras({ publicProfile: !profileExtras.publicProfile })}
+                  >
+                    <span className="profile-switch-knob" />
+                  </button>
+                </div>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                <input
+                  type="checkbox"
+                  checked={privacyAgreed}
+                  onChange={(e) => setPrivacyAgreed(e.target.checked)}
+                />
+                <span>
+                  I agree to the <span style={{ color: '#0B7A54', fontWeight: 700 }}>Privacy Policy</span>
+                </span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                <input
+                  type="checkbox"
+                  checked={profileExtras.emailOptIn}
+                  onChange={(e) => onUpdateExtras({ emailOptIn: e.target.checked })}
+                />
+                <span>Email me game news and offers</span>
+              </label>
+            </div>
           </div>
-          <div style={{ background: '#fffdf7', padding: '10px', borderRadius: '10px', border: '1px solid #dfd3b5' }}>
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{progression.gamesWon}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>Wins</div>
-          </div>
-          <div style={{ background: '#fffdf7', padding: '10px', borderRadius: '10px', border: '1px solid #dfd3b5' }}>
-            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{progression.loginStreak}d</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)' }}>Streak</div>
+
+          {/* Right Column */}
+          <div className="profile-col">
+            {/* Play With Friends / Invite */}
+            <div className="profile-side-box">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>Play With Friends</div>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0B7A54' }}>
+                  ● Private Room Ready
+                </span>
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', lineHeight: 1.4 }}>
+                Create a 6-character Private Room and send an instant invite link to challenge a friend.
+              </div>
+              <button
+                type="button"
+                className="btn-emerald"
+                style={{ width: '100%', padding: '9px 14px', fontSize: '0.8rem', borderRadius: '12px' }}
+                onClick={onInviteFriend}
+              >
+                🔗 Invite Friend to Room
+              </button>
+            </div>
+
+            {/* Daily Reward Banner */}
+            <div className="profile-daily-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <span style={{ fontSize: '1.85rem' }}>🎁</span>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#3E2204' }}>Daily Reward</div>
+                  <div style={{ fontSize: '0.72rem', color: '#784810' }}>
+                    {dailyClaimed ? 'Claimed for today!' : 'Come back daily for more!'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className={dailyClaimed ? 'btn-cream' : 'btn-gold'}
+                disabled={dailyClaimed}
+                style={{
+                  padding: '8px 16px',
+                  fontSize: '0.8rem',
+                  borderRadius: '12px',
+                  opacity: dailyClaimed ? 0.7 : 1,
+                }}
+                onClick={onClaimDailyReward}
+              >
+                {dailyClaimed ? 'Claimed ✓' : '🎁 Claim'}
+              </button>
+            </div>
+
+            {/* Recent Match */}
+            <div className="profile-side-box">
+              <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>🎮 Recent Match</div>
+              {profileExtras.recentMatch ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>
+                      {profileExtras.recentMatch.won ? '✅ Won' : 'Played'} vs {profileExtras.recentMatch.opponent}
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                      {profileExtras.recentMatch.arena} • {formatRelativeTime(profileExtras.recentMatch.timestamp)}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    <span style={{ fontWeight: 800, fontSize: '0.76rem', color: '#B57312' }}>
+                      +{profileExtras.recentMatch.goldEarned} 🪙
+                    </span>
+                    <span
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: '8px',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        background: profileExtras.recentMatch.won ? '#DDF5E6' : '#FFE4E4',
+                        color: profileExtras.recentMatch.won ? '#0B7A54' : '#B91C1C',
+                      }}
+                    >
+                      {profileExtras.recentMatch.won ? 'WIN' : 'LOSS'}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                  No recent match recorded yet — play a match to see your summary here!
+                </div>
+              )}
+            </div>
+
+            {/* Account Status & Sign Out / Delete */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: 'auto' }}>
+              {authUser?.provider === 'GOOGLE' ? (
+                <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0B7A54', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>✅</span> Google Account Connected (Online Ready)
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                    Connect Google to unlock Online Quick Match &amp; Private Rooms:
+                  </div>
+                  <GoogleSignInButton onCredential={onGoogleCredential} />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
+                {authUser?.provider === 'GOOGLE' && (
+                  <button
+                    type="button"
+                    className="btn-cream"
+                    style={{
+                      padding: '8px 16px',
+                      fontSize: '0.78rem',
+                      borderColor: '#FCA5A5',
+                      color: '#B91C1C',
+                    }}
+                    onClick={onLogout}
+                  >
+                    ↪ Sign Out
+                  </button>
+                )}
+                {!showDeleteConfirm ? (
+                  <button
+                    type="button"
+                    style={{
+                      background: 'transparent',
+                      color: '#DC2626',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      textDecoration: 'underline',
+                    }}
+                    onClick={() => setShowDeleteConfirm(true)}
+                  >
+                    Delete Account
+                  </button>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="btn-cream"
+                      style={{ padding: '5px 10px', fontSize: '0.72rem', color: '#B91C1C', borderColor: '#F87171' }}
+                      onClick={() => {
+                        setShowDeleteConfirm(false);
+                        onDeleteAccount();
+                      }}
+                    >
+                      Confirm Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-cream"
+                      style={{ padding: '5px 10px', fontSize: '0.72rem' }}
+                      onClick={() => setShowDeleteConfirm(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
-
-        {authUser?.provider === 'GOOGLE' ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#2f8a3d' }}>
-              ✓ Google Account Connected (Online Ready)
-            </span>
-            <button type="button" className="btn-cream" style={{ padding: '7px 12px', fontSize: '0.76rem' }} onClick={onLogout}>
-              Sign Out
-            </button>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-              Continue with Google to unlock Online Quick Match &amp; Private Rooms:
-            </div>
-            <GoogleSignInButton onCredential={onGoogleCredential} />
-          </div>
-        )}
       </div>
     </div>
   );

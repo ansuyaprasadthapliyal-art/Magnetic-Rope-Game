@@ -281,6 +281,18 @@
   3. **Timeout = Deterministic Auto-Drop:** When the 25s turn timer reaches `0`, the server (`MatchDO` alarm + REST `/state` fallback in `@mrg/cf-ws` and `@mrg/server`) deterministically picks a valid spot inside the rope via `pickAutoDropPoint` (`packages/physics/src/validation.ts`) and places 1 of the active player's magnets via `placeMagnetAndSimulate`, broadcasting/persisting `TurnSimulationPayload` and advancing the turn (or ending the match if hand empties).
   4. **Right-Side Pre-Timeout Warning Note:** During the last `5s` of the active player's turn (`0 < timerSec <= 5` and `isMyTurn`), `ActiveMatchHUD.tsx` displays a compact non-blocking warning card on the right side of the match screen: `"Place a magnet now! Otherwise 1 magnet will auto-drop in Ns."`.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Mockup-Exact Player Profile & 60 SVG Achievement Badges (Done)
+- **Assets Extracted (`apps/web/public/assets/achievements/`):**
+  - Extracted all 60 custom SVG achievement badges (`01-first-win.svg` … `60-magnetic-legend.svg`) from `magnetic-rope-game-achievements-60-svg.zip`.
+- **60-Badge Unlock Engine (`apps/web/src/engine/achievements.ts`):**
+  - Mapped all 60 SVG badges to real unlock conditions (wins, win rate, zero-snap wins, online wins, level milestones, login streaks, skin unlocks, daily rewards, private rooms, invites) plus `ProfileExtrasState` (`bestStreak`, `musicEnabled`, `publicProfile`, `emailOptIn`, `recentMatch`).
+- **Mockup-Exact Profile & Achievements UI (`apps/web/src/screens/TabScreens.tsx`, `styles.css`, `App.tsx`):**
+  - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
+  - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
 - **Future UI Task (Later):** Add a transparent **"How to Play"** item in the left Dosely sidebar (`BottomNavBar.tsx` / `styles.css`).
 - **Status:** `DONE` (deployed to Cloudflare Worker + Pages).
 
@@ -290,6 +302,18 @@
 - **Fixes Applied:**
   - Restored missing `.mrg-result-shell` / `.result-*` and `.mrg-start-shell` / `.start-*` CSS rules (and `:root` tokens `--mrg-gold-deep`, `--mrg-safe-*`) into `apps/web/src/styles.css` from commit `2eff715`, fixing the unstyled Match Complete and Match Start Intro screens while preserving the Home Hub and Dosely sidebar.
   - Added turn countdown timer (`localTimerSec`) + 5s right-side warning note + deterministic timeout auto-drop (`pickAutoDropPoint`) to Local Pass & Play in `apps/web/src/App.tsx`, and wired `turnTimerSec` (default 25s, plus 15s/25s/45s/Off selector in `OfflineSetupModal.tsx`) across `quickStartPassAndPlay`, `startBotMatch`, and `OfflineSetupModal`.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Mockup-Exact Player Profile & 60 SVG Achievement Badges (Done)
+- **Assets Extracted (`apps/web/public/assets/achievements/`):**
+  - Extracted all 60 custom SVG achievement badges (`01-first-win.svg` … `60-magnetic-legend.svg`) from `magnetic-rope-game-achievements-60-svg.zip`.
+- **60-Badge Unlock Engine (`apps/web/src/engine/achievements.ts`):**
+  - Mapped all 60 SVG badges to real unlock conditions (wins, win rate, zero-snap wins, online wins, level milestones, login streaks, skin unlocks, daily rewards, private rooms, invites) plus `ProfileExtrasState` (`bestStreak`, `musicEnabled`, `publicProfile`, `emailOptIn`, `recentMatch`).
+- **Mockup-Exact Profile & Achievements UI (`apps/web/src/screens/TabScreens.tsx`, `styles.css`, `App.tsx`):**
+  - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
+  - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
 
 ---
@@ -305,11 +329,35 @@
 
 ---
 
+## Mockup-Exact Player Profile & 60 SVG Achievement Badges (Done)
+- **Assets Extracted (`apps/web/public/assets/achievements/`):**
+  - Extracted all 60 custom SVG achievement badges (`01-first-win.svg` … `60-magnetic-legend.svg`) from `magnetic-rope-game-achievements-60-svg.zip`.
+- **60-Badge Unlock Engine (`apps/web/src/engine/achievements.ts`):**
+  - Mapped all 60 SVG badges to real unlock conditions (wins, win rate, zero-snap wins, online wins, level milestones, login streaks, skin unlocks, daily rewards, private rooms, invites) plus `ProfileExtrasState` (`bestStreak`, `musicEnabled`, `publicProfile`, `emailOptIn`, `recentMatch`).
+- **Mockup-Exact Profile & Achievements UI (`apps/web/src/screens/TabScreens.tsx`, `styles.css`, `App.tsx`):**
+  - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
+  - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
 ## iOS Video Autoplay, Orientation Video Selection & Maximized Framing Fix (Done)
 - **Fixes Applied:**
   - `apps/web/src/components/LoopHeroVideo.tsx`: Set `muted`, `defaultMuted`, `playsInline` + explicit HTML attributes (`muted`, `playsinline`, `webkit-playsinline`) synchronously on mount, switched to `preload="auto"`, called `play()` on mount/`onCanPlay`, and added a one-time `touchstart`/`pointerdown` listener to recover autoplay on iOS Low Power Mode.
   - `apps/web/src/components/SkyIslandBackdrop.tsx`: Switched from width-only (`min-width: 1024px`) to orientation-aware (`window.innerWidth >= window.innerHeight`) so compact phones in landscape get `hero-loop-desktop.mp4` and portrait phones/tablets get `hero-loop-mobile.mp4`.
   - `apps/web/src/styles.css`: Adjusted `.sky-backdrop-video` `object-position` (`50% 58%`, and `50% 68%` for `@media (orientation: landscape) and (min-aspect-ratio: 19/10)`) so the lower floating island and magnetic rope stay visible in maximized (non-fullscreen) browser windows.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Mockup-Exact Player Profile & 60 SVG Achievement Badges (Done)
+- **Assets Extracted (`apps/web/public/assets/achievements/`):**
+  - Extracted all 60 custom SVG achievement badges (`01-first-win.svg` … `60-magnetic-legend.svg`) from `magnetic-rope-game-achievements-60-svg.zip`.
+- **60-Badge Unlock Engine (`apps/web/src/engine/achievements.ts`):**
+  - Mapped all 60 SVG badges to real unlock conditions (wins, win rate, zero-snap wins, online wins, level milestones, login streaks, skin unlocks, daily rewards, private rooms, invites) plus `ProfileExtrasState` (`bestStreak`, `musicEnabled`, `publicProfile`, `emailOptIn`, `recentMatch`).
+- **Mockup-Exact Profile & Achievements UI (`apps/web/src/screens/TabScreens.tsx`, `styles.css`, `App.tsx`):**
+  - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
+  - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
 
 ---
@@ -321,4 +369,16 @@
   - `apps/web/src/engine/magnetSkins.ts`: Added `MAGNET_SKINS` catalog (`Classic Hematite` free default; `Brushed Royal Gold` 300 Gold; `Neon Electric Cyan` 550 Gold; `Molten Obsidian` 25 Diamonds; `Frosted Ice Crystal` 40 Diamonds; `Rose Quartz & Copper` 60 Diamonds) with `localStorage` persistence.
   - `apps/web/src/renderer/HematitePieceRenderer.ts`: Replaced default procedural magnet rendering with the equipped sprite (`setActiveMagnetSkin`) + player-color / cluster halo ring and procedural fallback while loading.
   - `apps/web/src/screens/TabScreens.tsx` & `apps/web/src/App.tsx`: Added the **Magnet Skins** unlock & equip shop inside `CollectionScreen` (Customize) spending Gold/Diamonds.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Mockup-Exact Player Profile & 60 SVG Achievement Badges (Done)
+- **Assets Extracted (`apps/web/public/assets/achievements/`):**
+  - Extracted all 60 custom SVG achievement badges (`01-first-win.svg` … `60-magnetic-legend.svg`) from `magnetic-rope-game-achievements-60-svg.zip`.
+- **60-Badge Unlock Engine (`apps/web/src/engine/achievements.ts`):**
+  - Mapped all 60 SVG badges to real unlock conditions (wins, win rate, zero-snap wins, online wins, level milestones, login streaks, skin unlocks, daily rewards, private rooms, invites) plus `ProfileExtrasState` (`bestStreak`, `musicEnabled`, `publicProfile`, `emailOptIn`, `recentMatch`).
+- **Mockup-Exact Profile & Achievements UI (`apps/web/src/screens/TabScreens.tsx`, `styles.css`, `App.tsx`):**
+  - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
+  - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
