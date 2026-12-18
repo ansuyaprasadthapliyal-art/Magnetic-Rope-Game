@@ -275,14 +275,6 @@ export const AchievementsScreen: React.FC<{
   );
 };
 
-const GoldCoinSvg: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <circle cx="12" cy="12" r="10" fill="#F6B93B" stroke="#B7791F" strokeWidth="1.8" />
-    <circle cx="12" cy="12" r="6.5" fill="#FFE07D" stroke="#D69E2E" strokeWidth="1.2" />
-    <path d="M12 8.5v7M10 10.5h4" stroke="#B7791F" strokeWidth="1.5" strokeLinecap="round" />
-  </svg>
-);
-
 export const CollectionScreen: React.FC<{
   surface: SurfaceTheme;
   onSelectSurface: (s: SurfaceTheme) => void;
@@ -347,7 +339,8 @@ export const CollectionScreen: React.FC<{
             Magnet Skins ({unlockedSkins.length}/{MAGNET_SKINS.length})
           </div>
           <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <GoldCoinSvg size={15} /> {gold} &nbsp;•&nbsp; 💎 {diamonds}
+            <img src="/icons/coin.svg" alt="" width={16} height={16} className="coin-ic" /> {gold} &nbsp;•&nbsp;{' '}
+            <img src="/icons/diamond.svg" alt="" width={16} height={16} className="gem-ic" /> {diamonds}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
@@ -426,7 +419,18 @@ export const CollectionScreen: React.FC<{
                     }}
                     onClick={() => onUnlockSkin(skin.id)}
                   >
-                    Unlock {priceLabel}
+                    Unlock{' '}
+                    {skin.costGold > 0 ? (
+                      <>
+                        <img src="/icons/coin.svg" alt="" width={14} height={14} className="coin-ic" /> {skin.costGold}
+                      </>
+                    ) : skin.costDiamonds > 0 ? (
+                      <>
+                        <img src="/icons/diamond.svg" alt="" width={14} height={14} className="gem-ic" /> {skin.costDiamonds}
+                      </>
+                    ) : (
+                      'Free'
+                    )}
                   </button>
                 )}
               </div>
@@ -513,20 +517,6 @@ export const ProfileScreen: React.FC<{
 
   return (
     <div className="profile-container">
-      <h1
-        className="hero-title-gold"
-        style={{
-          fontSize: '1.45rem',
-          textAlign: 'center',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '8px',
-        }}
-      >
-        <span>🧲</span> PLAYER PROFILE
-      </h1>
-
       <div className="profile-card">
         {/* Hero Header */}
         <div className="profile-hero">
@@ -581,11 +571,11 @@ export const ProfileScreen: React.FC<{
           <div className="profile-hero-right">
             <div className="profile-currency-row">
               <div className="profile-gold-pill">
-                <GoldCoinSvg size={17} />
+                <img src="/icons/coin.svg" alt="" width={18} height={18} className="coin-ic" />
                 <span>{progression.gold.toLocaleString()} Gold</span>
               </div>
               <div className="profile-diamond-pill">
-                <span>💎</span>
+                <img src="/icons/diamond.svg" alt="" width={18} height={18} className="gem-ic" />
                 <span>{progression.diamonds.toLocaleString()} Diamonds</span>
                 <button
                   type="button"
@@ -871,7 +861,8 @@ export const ProfileScreen: React.FC<{
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                     <span style={{ fontWeight: 800, fontSize: '0.76rem', color: '#B57312', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      +{profileExtras.recentMatch.goldEarned} <GoldCoinSvg size={14} />
+                      +{profileExtras.recentMatch.goldEarned}{' '}
+                      <img src="/icons/coin.svg" alt="" width={14} height={14} className="coin-ic" />
                     </span>
                     <span
                       style={{
