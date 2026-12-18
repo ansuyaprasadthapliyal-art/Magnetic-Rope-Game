@@ -302,3 +302,12 @@
   - `apps/cf-ws/src/match-do.ts`: Added zero-DB `RTC_OFFER`, `RTC_ANSWER`, `RTC_ICE` forwarding between authenticated room sockets.
   - `apps/web/src/engine/RemoteMatchClient.ts`: For 2-player matches, establishes a WebRTC `RTCDataChannel('mrg-fast')` using free public STUN (`stun.cloudflare.com:3478`, `stun.l.google.com:19302`) with a 3.5s fallback guard to `RoomRelayDO` WebSocket. Sends `DRAG_PREVIEW`, `EMOTE`, and optimistic `INPUT_ACCEPTED` packets directly P2P while keeping `RoomRelayDO` authoritative validation.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## iOS Video Autoplay, Orientation Video Selection & Maximized Framing Fix (Done)
+- **Fixes Applied:**
+  - `apps/web/src/components/LoopHeroVideo.tsx`: Set `muted`, `defaultMuted`, `playsInline` + explicit HTML attributes (`muted`, `playsinline`, `webkit-playsinline`) synchronously on mount, switched to `preload="auto"`, called `play()` on mount/`onCanPlay`, and added a one-time `touchstart`/`pointerdown` listener to recover autoplay on iOS Low Power Mode.
+  - `apps/web/src/components/SkyIslandBackdrop.tsx`: Switched from width-only (`min-width: 1024px`) to orientation-aware (`window.innerWidth >= window.innerHeight`) so compact phones in landscape get `hero-loop-desktop.mp4` and portrait phones/tablets get `hero-loop-mobile.mp4`.
+  - `apps/web/src/styles.css`: Adjusted `.sky-backdrop-video` `object-position` (`50% 58%`, and `50% 68%` for `@media (orientation: landscape) and (min-aspect-ratio: 19/10)`) so the lower floating island and magnetic rope stay visible in maximized (non-fullscreen) browser windows.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.

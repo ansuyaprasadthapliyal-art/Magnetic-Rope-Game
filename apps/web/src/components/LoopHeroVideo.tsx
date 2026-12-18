@@ -47,18 +47,49 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
 
   useEffect(() => {
     if (staticOnly || videoFailed) return;
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    // iOS Safari / WebKit requires muted & playsinline DOM attributes + explicit play()
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.playsInline = true;
+    vid.setAttribute('muted', '');
+    vid.setAttribute('playsinline', '');
+    vid.setAttribute('webkit-playsinline', '');
+
+    const tryPlay = () => {
+      if (document.hidden) return;
+      vid.muted = true;
+      void vid.play().catch(() => {});
+    };
+
+    tryPlay();
+
     const handleVis = () => {
-      const vid = videoRef.current;
-      if (!vid) return;
       if (document.hidden) {
         vid.pause();
       } else {
-        void vid.play().catch(() => {});
+        tryPlay();
       }
     };
+
+    // Recover autoplay on first user gesture if iOS Low Power Mode blocked initial play()
+    const handleFirstGesture = () => {
+      tryPlay();
+      window.removeEventListener('touchstart', handleFirstGesture);
+      window.removeEventListener('pointerdown', handleFirstGesture);
+    };
+
     document.addEventListener('visibilitychange', handleVis);
-    return () => document.removeEventListener('visibilitychange', handleVis);
-  }, [staticOnly, videoFailed]);
+    window.addEventListener('touchstart', handleFirstGesture, { passive: true });
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', handleVis);
+      window.removeEventListener('touchstart', handleFirstGesture);
+      window.removeEventListener('pointerdown', handleFirstGesture);
+    };
+  }, [staticOnly, videoFailed, src]);
 
   if (staticOnly || videoFailed) {
     return <img className={className} src={poster} alt={alt} />;
@@ -74,8 +105,15 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
       loop
       muted
       playsInline
-      preload="metadata"
+      preload="auto"
       aria-label={alt}
+      onCanPlay={() => {
+        const vid = videoRef.current;
+        if (vid && vid.paused && !document.hidden) {
+          vid.muted = true;
+          void vid.play().catch(() => {});
+        }
+      }}
       onError={() => setVideoFailed(true)}
     />
   );
