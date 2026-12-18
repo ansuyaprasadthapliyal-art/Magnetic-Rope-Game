@@ -107,10 +107,26 @@ svg {
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 0;
+}
+
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.mrg-main::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .mrg-main--tab {
@@ -2380,7 +2396,7 @@ svg {
 .profile-container {
   width: min(100%, 1040px);
   margin: 0 auto;
-  padding: 16px 16px 96px;
+  padding: 8px 16px 40px;
   display: flex;
   flex-direction: column;
   gap: 14px;
