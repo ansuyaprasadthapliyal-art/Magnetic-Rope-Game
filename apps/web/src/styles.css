@@ -2731,6 +2731,10 @@ svg {
 }
 
 @media (max-width: 860px) {
+  .profile-container {
+    padding-bottom: 124px;
+  }
+
   .profile-body-grid {
     grid-template-columns: 1fr;
   }

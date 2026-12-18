@@ -275,6 +275,14 @@ export const AchievementsScreen: React.FC<{
   );
 };
 
+const GoldCoinSvg: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" fill="#F6B93B" stroke="#B7791F" strokeWidth="1.8" />
+    <circle cx="12" cy="12" r="6.5" fill="#FFE07D" stroke="#D69E2E" strokeWidth="1.2" />
+    <path d="M12 8.5v7M10 10.5h4" stroke="#B7791F" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);
+
 export const CollectionScreen: React.FC<{
   surface: SurfaceTheme;
   onSelectSurface: (s: SurfaceTheme) => void;
@@ -338,8 +346,8 @@ export const CollectionScreen: React.FC<{
           <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>
             Magnet Skins ({unlockedSkins.length}/{MAGNET_SKINS.length})
           </div>
-          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-muted)' }}>
-            🪙 {gold} &nbsp;•&nbsp; 💎 {diamonds}
+          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-muted)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <GoldCoinSvg size={15} /> {gold} &nbsp;•&nbsp; 💎 {diamonds}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
@@ -367,7 +375,7 @@ export const CollectionScreen: React.FC<{
             const canAfford = gold >= skin.costGold && diamonds >= skin.costDiamonds;
             const priceLabel =
               skin.costGold > 0
-                ? `🪙 ${skin.costGold}`
+                ? `${skin.costGold} Gold`
                 : skin.costDiamonds > 0
                   ? `💎 ${skin.costDiamonds}`
                   : 'Free';
@@ -573,7 +581,7 @@ export const ProfileScreen: React.FC<{
           <div className="profile-hero-right">
             <div className="profile-currency-row">
               <div className="profile-gold-pill">
-                <span>🪙</span>
+                <GoldCoinSvg size={17} />
                 <span>{progression.gold.toLocaleString()} Gold</span>
               </div>
               <div className="profile-diamond-pill">
@@ -862,8 +870,8 @@ export const ProfileScreen: React.FC<{
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                    <span style={{ fontWeight: 800, fontSize: '0.76rem', color: '#B57312' }}>
-                      +{profileExtras.recentMatch.goldEarned} 🪙
+                    <span style={{ fontWeight: 800, fontSize: '0.76rem', color: '#B57312', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      +{profileExtras.recentMatch.goldEarned} <GoldCoinSvg size={14} />
                     </span>
                     <span
                       style={{
