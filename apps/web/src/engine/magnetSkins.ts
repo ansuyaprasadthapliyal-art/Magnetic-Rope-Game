@@ -1,7 +1,59 @@
-export type MagnetSkinId = 'hematite' | 'gold' | 'neon' | 'lava' | 'ice' | 'rose';
+export type MagnetSkinCategory =
+  | 'Core'
+  | 'Cosmic'
+  | 'Luxury'
+  | 'Neon'
+  | 'Nature'
+  | 'Candy'
+  | 'Mythic';
+
+export type MagnetSkinId =
+  | 'hematite'
+  | 'gold'
+  | 'neon'
+  | 'lava'
+  | 'ice'
+  | 'rose'
+  | 'galaxy'
+  | 'solar'
+  | 'lightning'
+  | 'venom'
+  | 'abyss'
+  | 'aurora'
+  | 'platinum'
+  | 'emerald'
+  | 'ruby'
+  | 'amethyst'
+  | 'blackdiamond'
+  | 'bronze'
+  | 'synthwave'
+  | 'matrix'
+  | 'holo'
+  | 'laser'
+  | 'carbon'
+  | 'ultraviolet'
+  | 'jade'
+  | 'amber'
+  | 'tigerseye'
+  | 'pearl'
+  | 'goldmarble'
+  | 'turquoise'
+  | 'berry'
+  | 'caramel'
+  | 'mint'
+  | 'cottoncandy'
+  | 'bubblegum'
+  | 'tangerine'
+  | 'dragonscale'
+  | 'phantom'
+  | 'bloodmoon'
+  | 'frostbite'
+  | 'pharaoh'
+  | 'void';
 
 export interface MagnetSkinDef {
   id: MagnetSkinId;
+  category: MagnetSkinCategory;
   name: string;
   subtitle: string;
   spriteUrl: string;
@@ -9,55 +61,72 @@ export interface MagnetSkinDef {
   costDiamonds: number;
 }
 
+export const MAGNET_SKIN_CATEGORIES: MagnetSkinCategory[] = [
+  'Core',
+  'Cosmic',
+  'Luxury',
+  'Neon',
+  'Nature',
+  'Candy',
+  'Mythic',
+];
+
 export const MAGNET_SKINS: MagnetSkinDef[] = [
-  {
-    id: 'hematite',
-    name: 'Classic Hematite',
-    subtitle: 'Default Glossy Stone',
-    spriteUrl: '/assets/magnets/hematite.png',
-    costGold: 0,
-    costDiamonds: 0,
-  },
-  {
-    id: 'gold',
-    name: 'Brushed Royal Gold',
-    subtitle: 'Warm Metallic Finish',
-    spriteUrl: '/assets/magnets/gold.png',
-    costGold: 300,
-    costDiamonds: 0,
-  },
-  {
-    id: 'neon',
-    name: 'Neon Electric Cyan',
-    subtitle: 'Cyber Plasma Glow',
-    spriteUrl: '/assets/magnets/neon.png',
-    costGold: 550,
-    costDiamonds: 0,
-  },
-  {
-    id: 'lava',
-    name: 'Molten Obsidian',
-    subtitle: 'Volcanic Ember Core',
-    spriteUrl: '/assets/magnets/lava.png',
-    costGold: 0,
-    costDiamonds: 25,
-  },
-  {
-    id: 'ice',
-    name: 'Frosted Ice Crystal',
-    subtitle: 'Faceted Glacial Prism',
-    spriteUrl: '/assets/magnets/ice.png',
-    costGold: 0,
-    costDiamonds: 40,
-  },
-  {
-    id: 'rose',
-    name: 'Rose Quartz & Copper',
-    subtitle: 'Royal Collector Edition',
-    spriteUrl: '/assets/magnets/rose.png',
-    costGold: 0,
-    costDiamonds: 60,
-  },
+  // Core (6)
+  { id: 'hematite', category: 'Core', name: 'Classic Hematite', subtitle: 'Default Glossy Stone', spriteUrl: '/assets/magnets/hematite.png', costGold: 0, costDiamonds: 0 },
+  { id: 'gold', category: 'Core', name: 'Brushed Royal Gold', subtitle: 'Warm Metallic Finish', spriteUrl: '/assets/magnets/gold.png', costGold: 300, costDiamonds: 0 },
+  { id: 'neon', category: 'Core', name: 'Neon Electric Cyan', subtitle: 'Cyber Plasma Glow', spriteUrl: '/assets/magnets/neon.png', costGold: 550, costDiamonds: 0 },
+  { id: 'lava', category: 'Core', name: 'Molten Obsidian', subtitle: 'Volcanic Ember Core', spriteUrl: '/assets/magnets/lava.png', costGold: 0, costDiamonds: 25 },
+  { id: 'ice', category: 'Core', name: 'Frosted Ice Crystal', subtitle: 'Faceted Glacial Prism', spriteUrl: '/assets/magnets/ice.png', costGold: 0, costDiamonds: 40 },
+  { id: 'rose', category: 'Core', name: 'Rose Quartz & Copper', subtitle: 'Royal Collector Edition', spriteUrl: '/assets/magnets/rose.png', costGold: 0, costDiamonds: 60 },
+
+  // Cosmic (6)
+  { id: 'galaxy', category: 'Cosmic', name: 'Galaxy Nebula', subtitle: 'Deep Space Spiral', spriteUrl: '/assets/magnets/galaxy.png', costGold: 0, costDiamonds: 45 },
+  { id: 'solar', category: 'Cosmic', name: 'Solar Flare', subtitle: 'Blazing Sun Plasma', spriteUrl: '/assets/magnets/solar.png', costGold: 750, costDiamonds: 0 },
+  { id: 'lightning', category: 'Cosmic', name: 'Lightning Storm', subtitle: 'Electric Cyan Arcs', spriteUrl: '/assets/magnets/lightning.png', costGold: 850, costDiamonds: 0 },
+  { id: 'venom', category: 'Cosmic', name: 'Toxic Venom', subtitle: 'Acid Emerald Veins', spriteUrl: '/assets/magnets/venom.png', costGold: 900, costDiamonds: 0 },
+  { id: 'abyss', category: 'Cosmic', name: 'Ocean Abyss', subtitle: 'Bioluminescent Teal', spriteUrl: '/assets/magnets/abyss.png', costGold: 0, costDiamonds: 35 },
+  { id: 'aurora', category: 'Cosmic', name: 'Aurora Borealis', subtitle: 'Northern Lights Shimmer', spriteUrl: '/assets/magnets/aurora.png', costGold: 0, costDiamonds: 55 },
+
+  // Luxury (6)
+  { id: 'platinum', category: 'Luxury', name: 'Platinum Chrome', subtitle: 'Mirror Liquid Silver', spriteUrl: '/assets/magnets/platinum.png', costGold: 650, costDiamonds: 0 },
+  { id: 'emerald', category: 'Luxury', name: 'Emerald Jewel', subtitle: 'Faceted Green Gem', spriteUrl: '/assets/magnets/emerald.png', costGold: 0, costDiamonds: 40 },
+  { id: 'ruby', category: 'Luxury', name: 'Crimson Ruby', subtitle: 'Deep Red Gemstone', spriteUrl: '/assets/magnets/ruby.png', costGold: 0, costDiamonds: 45 },
+  { id: 'amethyst', category: 'Luxury', name: 'Royal Amethyst', subtitle: 'Glowing Violet Facets', spriteUrl: '/assets/magnets/amethyst.png', costGold: 0, costDiamonds: 50 },
+  { id: 'blackdiamond', category: 'Luxury', name: 'Black Diamond', subtitle: 'Obsidian Jewel Core', spriteUrl: '/assets/magnets/blackdiamond.png', costGold: 0, costDiamonds: 75 },
+  { id: 'bronze', category: 'Luxury', name: 'Steampunk Bronze', subtitle: 'Brushed Antique Copper', spriteUrl: '/assets/magnets/bronze.png', costGold: 500, costDiamonds: 0 },
+
+  // Neon (6)
+  { id: 'synthwave', category: 'Neon', name: 'Synthwave Magenta', subtitle: 'Hot Pink Rim Glow', spriteUrl: '/assets/magnets/synthwave.png', costGold: 600, costDiamonds: 0 },
+  { id: 'matrix', category: 'Neon', name: 'Matrix Cyber Lime', subtitle: 'Digital Circuit Glow', spriteUrl: '/assets/magnets/matrix.png', costGold: 700, costDiamonds: 0 },
+  { id: 'holo', category: 'Neon', name: 'Holographic Pearl', subtitle: 'Rainbow Oil-Slick', spriteUrl: '/assets/magnets/holo.png', costGold: 0, costDiamonds: 55 },
+  { id: 'laser', category: 'Neon', name: 'Laser Crimson', subtitle: 'Black Titanium Edge', spriteUrl: '/assets/magnets/laser.png', costGold: 750, costDiamonds: 0 },
+  { id: 'carbon', category: 'Neon', name: 'Woven Carbon', subtitle: 'Gloss Clear-Coat', spriteUrl: '/assets/magnets/carbon.png', costGold: 550, costDiamonds: 0 },
+  { id: 'ultraviolet', category: 'Neon', name: 'Electric Violet', subtitle: 'Ultraviolet Surge', spriteUrl: '/assets/magnets/ultraviolet.png', costGold: 0, costDiamonds: 45 },
+
+  // Nature (6)
+  { id: 'jade', category: 'Nature', name: 'Imperial Jade', subtitle: 'Polished Green Stone', spriteUrl: '/assets/magnets/jade.png', costGold: 400, costDiamonds: 0 },
+  { id: 'amber', category: 'Nature', name: 'Golden Amber', subtitle: 'Warm Honey Resin', spriteUrl: '/assets/magnets/amber.png', costGold: 450, costDiamonds: 0 },
+  { id: 'tigerseye', category: 'Nature', name: "Tiger's Eye", subtitle: 'Silky Golden Bands', spriteUrl: '/assets/magnets/tigerseye.png', costGold: 500, costDiamonds: 0 },
+  { id: 'pearl', category: 'Nature', name: 'Ocean Pearl', subtitle: 'Mother-of-Pearl Sheen', spriteUrl: '/assets/magnets/pearl.png', costGold: 0, costDiamonds: 30 },
+  { id: 'goldmarble', category: 'Nature', name: 'White & Gold Marble', subtitle: 'Kintsugi Gold Veins', spriteUrl: '/assets/magnets/goldmarble.png', costGold: 0, costDiamonds: 40 },
+  { id: 'turquoise', category: 'Nature', name: 'Turquoise & Silver', subtitle: 'Robin-Egg Mineral', spriteUrl: '/assets/magnets/turquoise.png', costGold: 600, costDiamonds: 0 },
+
+  // Candy (6)
+  { id: 'berry', category: 'Candy', name: 'Berry Gummy', subtitle: 'Cherry Candy Gloss', spriteUrl: '/assets/magnets/berry.png', costGold: 350, costDiamonds: 0 },
+  { id: 'caramel', category: 'Candy', name: 'Caramel Swirl', subtitle: 'Butterscotch Cream', spriteUrl: '/assets/magnets/caramel.png', costGold: 350, costDiamonds: 0 },
+  { id: 'mint', category: 'Candy', name: 'Mint Frosting', subtitle: 'Pastel Mint Enamel', spriteUrl: '/assets/magnets/mint.png', costGold: 350, costDiamonds: 0 },
+  { id: 'cottoncandy', category: 'Candy', name: 'Cotton Candy', subtitle: 'Pastel Sky Gradient', spriteUrl: '/assets/magnets/cottoncandy.png', costGold: 450, costDiamonds: 0 },
+  { id: 'bubblegum', category: 'Candy', name: 'Bubblegum Pink', subtitle: 'Pop Enamel Shine', spriteUrl: '/assets/magnets/bubblegum.png', costGold: 400, costDiamonds: 0 },
+  { id: 'tangerine', category: 'Candy', name: 'Tangerine Citrus', subtitle: 'Juicy Amber Candy', spriteUrl: '/assets/magnets/tangerine.png', costGold: 400, costDiamonds: 0 },
+
+  // Mythic (6)
+  { id: 'dragonscale', category: 'Mythic', name: 'Crimson Dragon', subtitle: 'Embossed Scale Armor', spriteUrl: '/assets/magnets/dragonscale.png', costGold: 0, costDiamonds: 70 },
+  { id: 'phantom', category: 'Mythic', name: 'Phantom Spirit', subtitle: 'Ghostly Cyan Wisp', spriteUrl: '/assets/magnets/phantom.png', costGold: 0, costDiamonds: 65 },
+  { id: 'bloodmoon', category: 'Mythic', name: 'Blood Moon Eclipse', subtitle: 'Obsidian Eclipse Ring', spriteUrl: '/assets/magnets/bloodmoon.png', costGold: 0, costDiamonds: 80 },
+  { id: 'frostbite', category: 'Mythic', name: 'Frostbite Sapphire', subtitle: 'Frozen Steel Crystal', spriteUrl: '/assets/magnets/frostbite.png', costGold: 0, costDiamonds: 75 },
+  { id: 'pharaoh', category: 'Mythic', name: 'Golden Pharaoh', subtitle: 'Lapis & Royal Gold', spriteUrl: '/assets/magnets/pharaoh.png', costGold: 0, costDiamonds: 95 },
+  { id: 'void', category: 'Mythic', name: 'Void Dark Matter', subtitle: 'Abyssal Violet Core', spriteUrl: '/assets/magnets/void.png', costGold: 0, costDiamonds: 100 },
 ];
 
 const SKINS_STORAGE_KEY = 'mrg_magnet_skins_v1';

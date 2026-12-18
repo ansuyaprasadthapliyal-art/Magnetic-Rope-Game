@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import type { BotDifficulty, SurfaceTheme } from '@mrg/physics';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
-import { MAGNET_SKINS, type MagnetSkinId } from '../engine/magnetSkins';
+import {
+  MAGNET_SKINS,
+  MAGNET_SKIN_CATEGORIES,
+  type MagnetSkinCategory,
+  type MagnetSkinId,
+} from '../engine/magnetSkins';
 import {
   LOGIN_REWARDS_7DAY,
   RANK_TIERS,
@@ -238,6 +243,12 @@ export const CollectionScreen: React.FC<{
   onEquipSkin,
   onUnlockSkin,
 }) => {
+  const [skinFilter, setSkinFilter] = useState<'ALL' | MagnetSkinCategory>('ALL');
+  const visibleSkins =
+    skinFilter === 'ALL'
+      ? MAGNET_SKINS
+      : MAGNET_SKINS.filter((s) => s.category === skinFilter);
+
   return (
     <div className="mrg-container">
       <h1 className="hero-title-gold" style={{ fontSize: '1.5rem', textAlign: 'center' }}>
@@ -273,13 +284,33 @@ export const CollectionScreen: React.FC<{
 
       <div className="parchment-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>Magnet Skins</div>
+          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>
+            Magnet Skins ({unlockedSkins.length}/{MAGNET_SKINS.length})
+          </div>
           <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-muted)' }}>
             🪙 {gold} &nbsp;•&nbsp; 💎 {diamonds}
           </div>
         </div>
+        <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px' }}>
+          {(['ALL', ...MAGNET_SKIN_CATEGORIES] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={skinFilter === cat ? 'btn-emerald' : 'btn-cream'}
+              style={{
+                padding: '6px 12px',
+                fontSize: '0.72rem',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+              onClick={() => setSkinFilter(cat)}
+            >
+              {cat === 'ALL' ? `All (${MAGNET_SKINS.length})` : cat}
+            </button>
+          ))}
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
-          {MAGNET_SKINS.map((skin) => {
+          {visibleSkins.map((skin) => {
             const isUnlocked = unlockedSkins.includes(skin.id);
             const isEquipped = equippedSkin === skin.id;
             const canAfford = gold >= skin.costGold && diamonds >= skin.costDiamonds;
@@ -308,6 +339,7 @@ export const CollectionScreen: React.FC<{
                 <img
                   src={skin.spriteUrl}
                   alt={skin.name}
+                  loading="lazy"
                   style={{ width: '64px', height: '64px', objectFit: 'contain' }}
                 />
                 <div style={{ fontSize: '0.82rem', fontWeight: 800, lineHeight: 1.2 }}>{skin.name}</div>
