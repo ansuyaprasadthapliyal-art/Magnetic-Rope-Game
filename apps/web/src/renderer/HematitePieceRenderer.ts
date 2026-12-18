@@ -1,4 +1,31 @@
+import { MAGNET_SKINS, type MagnetSkinId } from '../engine/magnetSkins';
+
 export type HematiteShape = 'TRIANGLE' | 'STAR' | 'HEART' | 'PEBBLE';
+
+const spriteCache = new Map<MagnetSkinId, HTMLImageElement>();
+let activeSkinId: MagnetSkinId = 'hematite';
+
+function getSkinSprite(skinId: MagnetSkinId): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = spriteCache.get(skinId);
+  if (!img) {
+    const def = MAGNET_SKINS.find((s) => s.id === skinId) ?? MAGNET_SKINS[0];
+    img = new Image();
+    img.decoding = 'async';
+    img.src = def.spriteUrl;
+    spriteCache.set(skinId, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+export function setActiveMagnetSkin(skinId: MagnetSkinId): void {
+  activeSkinId = skinId;
+  getSkinSprite(skinId);
+}
+
+export function getActiveMagnetSkin(): MagnetSkinId {
+  return activeSkinId;
+}
 
 const SHAPES: HematiteShape[] = ['TRIANGLE', 'STAR', 'HEART', 'PEBBLE'];
 
@@ -103,8 +130,31 @@ export function drawHematiteMagnet(
   ctx.fill();
   ctx.restore();
 
-  // 2. Extruded 2.5D Side Bevel (thickness = 5px)
+  // 2. Render Equipped Magnet Sprite (with procedural fallback while loading)
   const bodyY = y - zHeight;
+  const sprite = getSkinSprite(activeSkinId);
+  if (sprite) {
+    ctx.save();
+    ctx.translate(x, bodyY);
+    ctx.rotate(rotation);
+
+    // Subtle player-ownership / cluster-snap halo ring underneath the stone
+    ctx.beginPath();
+    ctx.ellipse(0, 1, radius * 1.12, radius * 0.94, 0, 0, Math.PI * 2);
+    ctx.lineWidth = isClustered ? 2.6 : 1.8;
+    ctx.strokeStyle = isClustered ? '#facc15' : playerColor;
+    ctx.globalAlpha = alpha * (isClustered ? 0.95 : 0.72);
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha;
+    const size = radius * 2.38;
+    ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // Fallback: Extruded 2.5D Side Bevel (thickness = 5px)
   ctx.save();
   ctx.translate(x, bodyY + 4.5);
   ctx.rotate(rotation);

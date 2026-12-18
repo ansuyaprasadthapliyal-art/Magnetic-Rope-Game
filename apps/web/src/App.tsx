@@ -43,7 +43,14 @@ import {
 } from './engine/progression';
 import { useInputModality } from './hooks/useInputModality';
 import { BottomNavBar, type NavTab } from './navigation/BottomNavBar';
-import { getReserveAnchorForPlayer } from './renderer/HematitePieceRenderer';
+import {
+  MAGNET_SKINS,
+  loadMagnetSkinsState,
+  saveMagnetSkinsState,
+  type MagnetSkinId,
+  type MagnetSkinsState,
+} from './engine/magnetSkins';
+import { getReserveAnchorForPlayer, setActiveMagnetSkin } from './renderer/HematitePieceRenderer';
 import { JuiceAnimator } from './renderer/JuiceAnimator';
 import { HomeHubScreen } from './screens/HomeHubScreen';
 import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
@@ -97,6 +104,11 @@ export const App: React.FC = () => {
   const [turnTimerSec, setTurnTimerSec] = useState<number>(25);
   const [magnetsPerPlayer] = useState(10);
   const [progression, setProgression] = useState<PlayerProgressionState>(() => loadProgression());
+  const [magnetSkins, setMagnetSkins] = useState<MagnetSkinsState>(() => {
+    const loaded = loadMagnetSkinsState();
+    setActiveMagnetSkin(loaded.equipped);
+    return loaded;
+  });
 
   const updateProgression = useCallback(
     (updater: (prev: PlayerProgressionState) => PlayerProgressionState) => {
@@ -1679,7 +1691,42 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'COLLECTION' && (
-          <CollectionScreen surface={surface} onSelectSurface={setSurface} />
+          <CollectionScreen
+            surface={surface}
+            onSelectSurface={setSurface}
+            equippedSkin={magnetSkins.equipped}
+            unlockedSkins={magnetSkins.unlocked}
+            gold={progression.gold}
+            diamonds={progression.diamonds}
+            onEquipSkin={(skinId) => {
+              const next: MagnetSkinsState = { ...magnetSkins, equipped: skinId };
+              setMagnetSkins(next);
+              saveMagnetSkinsState(next);
+              setActiveMagnetSkin(skinId);
+              setStatusBanner('Magnet skin equipped!');
+            }}
+            onUnlockSkin={(skinId) => {
+              const skin = MAGNET_SKINS.find((s) => s.id === skinId);
+              if (!skin) return;
+              if (progression.gold < skin.costGold || progression.diamonds < skin.costDiamonds) {
+                setStatusBanner('Not enough Gold or Diamonds yet!');
+                return;
+              }
+              updateProgression((prev) => ({
+                ...prev,
+                gold: prev.gold - skin.costGold,
+                diamonds: prev.diamonds - skin.costDiamonds,
+              }));
+              const unlocked = magnetSkins.unlocked.includes(skinId)
+                ? magnetSkins.unlocked
+                : [...magnetSkins.unlocked, skinId];
+              const next: MagnetSkinsState = { equipped: skinId, unlocked };
+              setMagnetSkins(next);
+              saveMagnetSkinsState(next);
+              setActiveMagnetSkin(skinId);
+              setStatusBanner(`Unlocked & equipped ${skin.name}!`);
+            }}
+          />
         )}
 
         {activeTab === 'PROFILE' && (

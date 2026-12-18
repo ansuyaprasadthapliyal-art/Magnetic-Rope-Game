@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { BotDifficulty, SurfaceTheme } from '@mrg/physics';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
+import { MAGNET_SKINS, type MagnetSkinId } from '../engine/magnetSkins';
 import {
   LOGIN_REWARDS_7DAY,
   RANK_TIERS,
@@ -221,7 +222,22 @@ export const AchievementsScreen: React.FC<{
 export const CollectionScreen: React.FC<{
   surface: SurfaceTheme;
   onSelectSurface: (s: SurfaceTheme) => void;
-}> = ({ surface, onSelectSurface }) => {
+  equippedSkin: MagnetSkinId;
+  unlockedSkins: MagnetSkinId[];
+  gold: number;
+  diamonds: number;
+  onEquipSkin: (skinId: MagnetSkinId) => void;
+  onUnlockSkin: (skinId: MagnetSkinId) => void;
+}> = ({
+  surface,
+  onSelectSurface,
+  equippedSkin,
+  unlockedSkins,
+  gold,
+  diamonds,
+  onEquipSkin,
+  onUnlockSkin,
+}) => {
   return (
     <div className="mrg-container">
       <h1 className="hero-title-gold" style={{ fontSize: '1.5rem', textAlign: 'center' }}>
@@ -252,6 +268,79 @@ export const CollectionScreen: React.FC<{
               <div style={{ fontSize: '0.68rem', opacity: 0.85 }}>{item.desc}</div>
             </button>
           ))}
+        </div>
+      </div>
+
+      <div className="parchment-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>Magnet Skins</div>
+          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-muted)' }}>
+            🪙 {gold} &nbsp;•&nbsp; 💎 {diamonds}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
+          {MAGNET_SKINS.map((skin) => {
+            const isUnlocked = unlockedSkins.includes(skin.id);
+            const isEquipped = equippedSkin === skin.id;
+            const canAfford = gold >= skin.costGold && diamonds >= skin.costDiamonds;
+            const priceLabel =
+              skin.costGold > 0
+                ? `🪙 ${skin.costGold}`
+                : skin.costDiamonds > 0
+                  ? `💎 ${skin.costDiamonds}`
+                  : 'Free';
+
+            return (
+              <div
+                key={skin.id}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '12px 10px',
+                  borderRadius: '16px',
+                  background: isEquipped ? 'rgba(22, 199, 132, 0.12)' : 'rgba(255, 255, 255, 0.55)',
+                  border: isEquipped ? '2px solid #16C784' : '1px solid rgba(18, 48, 58, 0.12)',
+                  textAlign: 'center',
+                }}
+              >
+                <img
+                  src={skin.spriteUrl}
+                  alt={skin.name}
+                  style={{ width: '64px', height: '64px', objectFit: 'contain' }}
+                />
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, lineHeight: 1.2 }}>{skin.name}</div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--ink-muted)', lineHeight: 1.2 }}>{skin.subtitle}</div>
+                {isUnlocked ? (
+                  <button
+                    type="button"
+                    className={isEquipped ? 'btn-emerald' : 'btn-cream'}
+                    style={{ width: '100%', padding: '7px 10px', fontSize: '0.74rem', marginTop: 'auto' }}
+                    onClick={() => onEquipSkin(skin.id)}
+                  >
+                    {isEquipped ? 'Equipped' : 'Equip'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={canAfford ? 'btn-gold' : 'btn-cream'}
+                    disabled={!canAfford}
+                    style={{
+                      width: '100%',
+                      padding: '7px 10px',
+                      fontSize: '0.74rem',
+                      marginTop: 'auto',
+                      opacity: canAfford ? 1 : 0.6,
+                    }}
+                    onClick={() => onUnlockSkin(skin.id)}
+                  >
+                    Unlock {priceLabel}
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

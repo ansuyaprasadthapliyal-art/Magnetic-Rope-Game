@@ -311,3 +311,14 @@
   - `apps/web/src/components/SkyIslandBackdrop.tsx`: Switched from width-only (`min-width: 1024px`) to orientation-aware (`window.innerWidth >= window.innerHeight`) so compact phones in landscape get `hero-loop-desktop.mp4` and portrait phones/tablets get `hero-loop-mobile.mp4`.
   - `apps/web/src/styles.css`: Adjusted `.sky-backdrop-video` `object-position` (`50% 58%`, and `50% 68%` for `@media (orientation: landscape) and (min-aspect-ratio: 19/10)`) so the lower floating island and magnetic rope stay visible in maximized (non-fullscreen) browser windows.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Custom 2.5D Magnet Skins Shop & Renderer Replacement (Done)
+- **Assets Sliced (`apps/web/public/assets/magnets/`):**
+  - Sliced the 3x2 magnet sprite sheet into 6 `160x160` transparent-background PNGs: `hematite.png` (new default), `gold.png`, `neon.png`, `lava.png`, `ice.png`, `rose.png`.
+- **Renderer & Shop:**
+  - `apps/web/src/engine/magnetSkins.ts`: Added `MAGNET_SKINS` catalog (`Classic Hematite` free default; `Brushed Royal Gold` 300 Gold; `Neon Electric Cyan` 550 Gold; `Molten Obsidian` 25 Diamonds; `Frosted Ice Crystal` 40 Diamonds; `Rose Quartz & Copper` 60 Diamonds) with `localStorage` persistence.
+  - `apps/web/src/renderer/HematitePieceRenderer.ts`: Replaced default procedural magnet rendering with the equipped sprite (`setActiveMagnetSkin`) + player-color / cluster halo ring and procedural fallback while loading.
+  - `apps/web/src/screens/TabScreens.tsx` & `apps/web/src/App.tsx`: Added the **Magnet Skins** unlock & equip shop inside `CollectionScreen` (Customize) spending Gold/Diamonds.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
