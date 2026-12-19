@@ -1707,6 +1707,8 @@ export const App: React.FC = () => {
               startBotMatch(d);
             }}
             onPlayDailyPuzzle={() => void handleDailyPuzzle()}
+            onGoToPlay={() => setActiveTab('PLAY')}
+            onOpenCustomize={() => setActiveTab('COLLECTION')}
           />
         )}
 
