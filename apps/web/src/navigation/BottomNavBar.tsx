@@ -72,10 +72,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           onClick={() => onSelectTab('PLAY')}
           title="Magnetic Rope Game"
         >
-          <span className="dosely-mark" aria-hidden="true">
-            <SpriteIcon name="magnet" size={22} />
+          <span className="dosely-mark">
+            <img src="/logo.png" alt="Magnetic Rope Game" className="dosely-mark__img" />
           </span>
-          <span className="dosely-brand__text">Magnetic</span>
         </button>
 
         <button
