@@ -10,6 +10,7 @@ import {
   type WorldState,
 } from '@mrg/physics';
 import type { PlayerSlot, RoomConfig } from '@mrg/shared';
+import { canUseVariant, consumeVariant } from '@mrg/shared';
 
 export interface OfflineTurnOutcome {
   simResult: SimResult;
@@ -72,6 +73,10 @@ export class LocalMatchEngine {
 
     const playerIndex = this.activePlayerIndex;
     const player = this.players[playerIndex];
+    if (!canUseVariant(player, variantId)) {
+      return { ok: false, reason: 'VARIANT_UNAVAILABLE' };
+    }
+    consumeVariant(player, variantId);
     player.remainingMagnets = Math.max(0, player.remainingMagnets - 1);
 
     const simResult = placeMagnetAndSimulate(

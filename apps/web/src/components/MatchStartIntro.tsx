@@ -1,5 +1,8 @@
 import React from 'react';
 import { START_COUNTDOWN_MS, type RoomSnapshotPayload } from '@mrg/shared';
+import { QuickChatControl } from './QuickChatControl';
+import { QuickChatToast } from './QuickChatToast';
+import type { QuickEmoteId } from './quickChat';
 
 interface MatchStartIntroProps {
   snapshot: RoomSnapshotPayload;
@@ -8,6 +11,9 @@ interface MatchStartIntroProps {
   readyPending: boolean;
   onReady: () => void;
   onCancel: () => void;
+  onSendQuickChat?: (emoteId: QuickEmoteId) => void;
+  quickChatSenderName?: string | null;
+  quickChatEmoteId?: string | null;
 }
 
 function initials(name: string): string {
@@ -26,6 +32,9 @@ export const MatchStartIntro: React.FC<MatchStartIntroProps> = ({
   readyPending,
   onReady,
   onCancel,
+  onSendQuickChat,
+  quickChatSenderName,
+  quickChatEmoteId,
 }) => {
   const me = snapshot.players.find((p) => p.id === myUserId) ?? snapshot.players[0];
   const opponent = snapshot.players.find((p) => p.id !== me?.id) ?? snapshot.players[1];
@@ -111,9 +120,21 @@ export const MatchStartIntro: React.FC<MatchStartIntroProps> = ({
         {myReady ? 'READY ✓' : readyPending ? 'CONFIRMING...' : 'READY'}
       </button>
 
+      {onSendQuickChat && (
+        <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'center', pointerEvents: 'auto' }}>
+          <QuickChatControl onSend={onSendQuickChat} />
+        </div>
+      )}
+
       <button type="button" className="start-cancel" onClick={onCancel}>
         LEAVE MATCH
       </button>
+
+      {onSendQuickChat && quickChatSenderName && quickChatEmoteId && (
+        <div style={{ position: 'absolute', top: 'max(14px, env(safe-area-inset-top, 14px))', right: '14px', zIndex: 30, pointerEvents: 'none' }}>
+          <QuickChatToast senderName={quickChatSenderName} emoteId={quickChatEmoteId} compact />
+        </div>
+      )}
     </div>
   );
 };

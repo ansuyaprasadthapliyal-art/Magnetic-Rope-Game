@@ -4,6 +4,7 @@ import { createInitialWorldState, type RopeSize } from '@mrg/physics';
 import {
   PLAYER_COLORS,
   beginMatchStart,
+  sanitizeSkinId,
   type RoomConfig,
   type RoomSnapshotPayload,
 } from '@mrg/shared';
@@ -29,9 +30,11 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
       region?: string;
       mode?: 'QUICK_MATCH' | 'RANKED';
       ropeSize?: RopeSize;
+      skinId?: unknown;
     };
     const mode = body?.mode ?? 'QUICK_MATCH';
     const ropeSize: RopeSize = body?.ropeSize ?? 'MEDIUM';
+    const mySkinId = sanitizeSkinId(body?.skinId);
     const queueKey = RedisKeys.mmQueue('global', mode, 'ANY');
 
     const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
@@ -42,6 +45,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
 
     const candidates = await deps.store.zrangeByScore(queueKey, -100000, 100000);
     let opponentId: string | undefined;
+    let opponentSkinId: string | null = null;
     for (const candidateId of candidates) {
       if (candidateId === claims.sub) continue;
       const ticketRaw = await deps.store.get(RedisKeys.mmTicket(candidateId));
@@ -52,6 +56,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
       const ticket = JSON.parse(ticketRaw);
       if (ticket.status === 'QUEUED') {
         opponentId = candidateId;
+        opponentSkinId = sanitizeSkinId(ticket.skinId);
         break;
       }
       await deps.store.zrem(queueKey, candidateId);
@@ -92,6 +97,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
             id: opponentId,
             name: oppName,
             avatarUrl: oppAvatarUrl,
+            skinId: opponentSkinId,
             color: PLAYER_COLORS[0],
             remainingMagnets: config.magnetsPerPlayer,
             isHost: true,
@@ -104,6 +110,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
             id: claims.sub,
             name: claims.username,
             avatarUrl: myAvatarUrl,
+            skinId: mySkinId,
             color: PLAYER_COLORS[1],
             remainingMagnets: config.magnetsPerPlayer,
             isHost: false,
@@ -194,6 +201,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
         queueKey,
         ropeSize,
         username: claims.username,
+        skinId: mySkinId,
         mmr,
         regionHint: myRegionHint,
         enqueuedAt: Date.now(),

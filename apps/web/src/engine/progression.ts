@@ -1,3 +1,43 @@
+import {
+  DAILY_CHALLENGE_REWARDS,
+  DAILY_LOGIN_XP,
+  LOGIN_REWARDS_7DAY,
+  applyProgressionClaim,
+  applyProgressionEvent,
+  applyProgressionRewards,
+  buildDailyScheduleForDate,
+  createFreshProgression,
+  getUtcDateKey,
+  normalizeProgression,
+  sanitizeProgressionState,
+  xpNeededForLevel,
+  type AppliedProgressionClaim,
+  type AppliedProgressionEvent,
+  type DailyTask,
+  type NotificationItem,
+  type ProgressionClaim,
+  type ProgressionEvent,
+  type ProgressionGrant,
+  type ProgressionState,
+} from '@mrg/shared';
+
+export {
+  DAILY_CHALLENGE_REWARDS,
+  DAILY_LOGIN_XP,
+  LOGIN_REWARDS_7DAY,
+  buildDailyScheduleForDate,
+  createFreshProgression,
+  getUtcDateKey,
+  xpNeededForLevel,
+  type DailyTask,
+  type NotificationItem,
+  type ProgressionClaim,
+  type ProgressionEvent,
+  type ProgressionGrant,
+};
+
+export type PlayerProgressionState = ProgressionState;
+
 export interface RankTier {
   name: string;
   minLevel: number;
@@ -26,56 +66,8 @@ export interface BadgeDef {
   isUnlocked: (state: PlayerProgressionState) => boolean;
 }
 
-export interface DailyTask {
-  id: string;
-  title: string;
-  metric: 'GAMES_PLAYED' | 'GAMES_WON' | 'ZERO_SNAP_WIN' | 'ONLINE_GAMES';
-  target: number;
-  progress: number;
-  rewardGold: number;
-  rewardDiamonds: number;
-  rewardXp: number;
-  claimed: boolean;
-}
-
-export interface NotificationItem {
-  id: string;
-  title: string;
-  body: string;
-  timeLabel: string;
-  read: boolean;
-}
-
-export interface PlayerProgressionState {
-  level: number;
-  xp: number;
-  gold: number;
-  diamonds: number;
-  gamesPlayed: number;
-  gamesWon: number;
-  zeroSnapWins: number;
-  onlineWins: number;
-  roomsHosted: number;
-  biggestSnapSurvived: number;
-  loginStreak: number;
-  lastLoginDate: string;
-  loginClaimedToday: boolean;
-  dailyDateKey: string;
-  dailyChallengeProgress: number;
-  dailyChallengeTarget: number;
-  dailyChallengeTitle: string;
-  dailyChallengeClaimed: boolean;
-  dailyTasks: DailyTask[];
-  notifications: NotificationItem[];
-  soundEnabled: boolean;
-  hapticsEnabled: boolean;
-}
-
-const STORAGE_KEY = 'mrg_progression_v2';
-
-export function xpNeededForLevel(level: number): number {
-  return 200 + Math.max(0, level - 1) * 180;
-}
+export const STORAGE_KEY = 'mrg_progression_v2';
+export const PROGRESSION_OWNER_KEY = 'mrg_progression_owner';
 
 export function getRankForLevel(level: number): {
   current: RankTier;
@@ -93,109 +85,6 @@ export function getRankForLevel(level: number): {
   const prestige = level > 100 ? Math.floor((level - 101) / 25) + 1 : 0;
   return { current, next, prestige };
 }
-
-export function getUtcDateKey(d = new Date()): string {
-  return d.toISOString().slice(0, 10);
-}
-
-/**
- * Deterministic 90-day (3-month) challenge & task generator keyed by UTC date.
- * Guarantees 90 days of rotating objectives without any manual daily updates.
- */
-export function buildDailyScheduleForDate(dateKey: string): {
-  challengeTitle: string;
-  challengeTarget: number;
-  tasks: DailyTask[];
-} {
-  const epochDays = Math.floor(new Date(`${dateKey}T00:00:00Z`).getTime() / 86400000);
-  const dayIndex = ((epochDays % 90) + 90) % 90;
-
-  const challenges = [
-    { title: 'Complete 3 games today!', target: 3 },
-    { title: 'Win 2 matches in any mode!', target: 2 },
-    { title: 'Play 4 tabletop matches!', target: 4 },
-    { title: 'Win 1 match with zero snaps!', target: 1 },
-    { title: 'Complete 2 online or room games!', target: 2 },
-    { title: 'Win 3 matches today!', target: 3 },
-  ];
-  const challenge = challenges[dayIndex % challenges.length];
-
-  const taskPool: Array<Omit<DailyTask, 'id' | 'progress' | 'claimed'>> = [
-    {
-      title: 'Play 2 Matches',
-      metric: 'GAMES_PLAYED',
-      target: 2,
-      rewardGold: 150,
-      rewardDiamonds: 10,
-      rewardXp: 90,
-    },
-    {
-      title: 'Win 1 Match',
-      metric: 'GAMES_WON',
-      target: 1,
-      rewardGold: 200,
-      rewardDiamonds: 15,
-      rewardXp: 120,
-    },
-    {
-      title: 'Clean Placement (Zero-Snap Win)',
-      metric: 'ZERO_SNAP_WIN',
-      target: 1,
-      rewardGold: 300,
-      rewardDiamonds: 25,
-      rewardXp: 160,
-    },
-    {
-      title: 'Play 1 Online / Private Match',
-      metric: 'ONLINE_GAMES',
-      target: 1,
-      rewardGold: 220,
-      rewardDiamonds: 20,
-      rewardXp: 130,
-    },
-    {
-      title: 'Play 5 Matches',
-      metric: 'GAMES_PLAYED',
-      target: 5,
-      rewardGold: 350,
-      rewardDiamonds: 25,
-      rewardXp: 200,
-    },
-    {
-      title: 'Win 2 Matches',
-      metric: 'GAMES_WON',
-      target: 2,
-      rewardGold: 320,
-      rewardDiamonds: 25,
-      rewardXp: 180,
-    },
-  ];
-
-  const t1 = taskPool[dayIndex % taskPool.length];
-  const t2 = taskPool[(dayIndex + 2) % taskPool.length];
-  const t3 = taskPool[(dayIndex + 4) % taskPool.length];
-
-  return {
-    challengeTitle: challenge.title,
-    challengeTarget: challenge.target,
-    tasks: [t1, t2, t3].map((t, idx) => ({
-      ...t,
-      id: `${dateKey}-task-${idx}`,
-      progress: 0,
-      claimed: false,
-    })),
-  };
-}
-
-export const LOGIN_REWARDS_7DAY = [
-  { day: 1, gold: 100, diamonds: 0 },
-  { day: 2, gold: 150, diamonds: 5 },
-  { day: 3, gold: 200, diamonds: 10 },
-  { day: 4, gold: 250, diamonds: 15 },
-  { day: 5, gold: 350, diamonds: 20 },
-  { day: 6, gold: 500, diamonds: 30 },
-  { day: 7, gold: 1000, diamonds: 75 },
-];
 
 export const STANDARD_BADGES: BadgeDef[] = [
   {
@@ -271,83 +160,12 @@ export const STANDARD_BADGES: BadgeDef[] = [
 ];
 
 export function loadProgression(): PlayerProgressionState {
-  const today = getUtcDateKey();
-  const daily = buildDailyScheduleForDate(today);
-
-  const fresh: PlayerProgressionState = {
-    level: 1,
-    xp: 0,
-    gold: 250,
-    diamonds: 25,
-    gamesPlayed: 0,
-    gamesWon: 0,
-    zeroSnapWins: 0,
-    onlineWins: 0,
-    roomsHosted: 0,
-    biggestSnapSurvived: 0,
-    loginStreak: 1,
-    lastLoginDate: today,
-    loginClaimedToday: false,
-    dailyDateKey: today,
-    dailyChallengeProgress: 0,
-    dailyChallengeTarget: daily.challengeTarget,
-    dailyChallengeTitle: daily.challengeTitle,
-    dailyChallengeClaimed: false,
-    dailyTasks: daily.tasks,
-    notifications: [
-      {
-        id: `welcome-${today}`,
-        title: 'Welcome to Season 1!',
-        body: 'Start at Lv. 1 Novice Magnet. Complete daily challenges to earn Gold & Diamonds!',
-        timeLabel: 'Today',
-        read: false,
-      },
-      {
-        id: `daily-${today}`,
-        title: 'Daily Login Reward Ready',
-        body: 'Claim your Day 1 Gold bonus in Daily Tasks.',
-        timeLabel: 'Today',
-        read: false,
-      },
-    ],
-    soundEnabled: true,
-    hapticsEnabled: true,
-  };
-
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fresh;
-    const saved = JSON.parse(raw) as PlayerProgressionState;
-
-    // Daily UTC rollover check for 90-day automated challenges
-    if (saved.dailyDateKey !== today) {
-      const yesterday = getUtcDateKey(new Date(Date.now() - 86400000));
-      const nextStreak =
-        saved.lastLoginDate === yesterday ? saved.loginStreak + 1 : saved.lastLoginDate === today ? saved.loginStreak : 1;
-      const rotated = buildDailyScheduleForDate(today);
-      saved.dailyDateKey = today;
-      saved.lastLoginDate = today;
-      saved.loginStreak = nextStreak;
-      saved.loginClaimedToday = false;
-      saved.dailyChallengeProgress = 0;
-      saved.dailyChallengeTarget = rotated.challengeTarget;
-      saved.dailyChallengeTitle = rotated.challengeTitle;
-      saved.dailyChallengeClaimed = false;
-      saved.dailyTasks = rotated.tasks;
-      saved.notifications = [
-        {
-          id: `daily-reset-${today}`,
-          title: `Day ${nextStreak} Daily Challenge Ready!`,
-          body: rotated.challengeTitle,
-          timeLabel: 'Just now',
-          read: false,
-        },
-        ...(saved.notifications ?? []).slice(0, 9),
-      ];
-    }
-    return { ...fresh, ...saved };
+    if (!raw) return createFreshProgression();
+    return normalizeProgression(JSON.parse(raw)).state;
   } catch {
-    return fresh;
+    return createFreshProgression();
   }
 }
 
@@ -359,37 +177,104 @@ export function saveProgression(state: PlayerProgressionState): void {
   }
 }
 
+export function getProgressionOwner(): string | null {
+  try {
+    return localStorage.getItem(PROGRESSION_OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setProgressionOwner(userId: string | null): void {
+  try {
+    if (userId) localStorage.setItem(PROGRESSION_OWNER_KEY, userId);
+    else localStorage.removeItem(PROGRESSION_OWNER_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/** Add a "rank up" notification whenever a state change crosses a tier. */
+export function withRankNotice(
+  prev: PlayerProgressionState,
+  next: ProgressionState
+): PlayerProgressionState {
+  if (next.level <= prev.level) return next;
+  const oldRank = getRankForLevel(prev.level).current.name;
+  const newRank = getRankForLevel(next.level).current.name;
+  if (newRank === oldRank) return next;
+  return {
+    ...next,
+    notifications: [
+      {
+        id: `rank-${next.level}-${Date.now()}`,
+        title: `Rank Up: ${newRank}!`,
+        body: `You reached Level ${next.level} and unlocked the ${newRank} badge!`,
+        timeLabel: 'Just now',
+        read: false,
+      },
+      ...prev.notifications,
+    ].slice(0, 12),
+  };
+}
+
+/** Optimistic local application of a match result (cloud sync follows). */
+export function applyMatchProgress(
+  prev: PlayerProgressionState,
+  event: ProgressionEvent
+): AppliedProgressionEvent {
+  const applied = applyProgressionEvent(prev, event);
+  return { ...applied, state: withRankNotice(prev, applied.state) };
+}
+
+/** Optimistic local application of a reward claim. */
+export function applyClaim(
+  prev: PlayerProgressionState,
+  claim: ProgressionClaim
+): AppliedProgressionClaim | null {
+  const applied = applyProgressionClaim(prev, claim);
+  if (!applied) return null;
+  return { ...applied, state: withRankNotice(prev, applied.state) };
+}
+
+/** Adopt a server-owned state while keeping this device's notifications/settings. */
+export function adoptProgressionState(
+  prev: PlayerProgressionState,
+  server: ProgressionState
+): PlayerProgressionState {
+  const safe = sanitizeProgressionState(server);
+  const merged = {
+    ...safe,
+    notifications: prev.notifications,
+    soundEnabled: prev.soundEnabled,
+    hapticsEnabled: prev.hapticsEnabled,
+  };
+  if (safe.level > prev.level) {
+    const newRank = getRankForLevel(safe.level).current.name;
+    const oldRank = getRankForLevel(prev.level).current.name;
+    if (newRank !== oldRank) {
+      return {
+        ...merged,
+        notifications: [
+          {
+            id: `rank-${safe.level}-${Date.now()}`,
+            title: `Rank Up: ${newRank}!`,
+            body: `You reached Level ${safe.level} and unlocked the ${newRank} badge!`,
+            timeLabel: 'Just now',
+            read: false,
+          },
+          ...prev.notifications,
+        ].slice(0, 12),
+      };
+    }
+  }
+  return merged;
+}
+
 export function applyXpAndRewards(
   prev: PlayerProgressionState,
   opts: { xp: number; gold?: number; diamonds?: number }
 ): PlayerProgressionState {
-  let level = prev.level;
-  let xp = prev.xp + opts.xp;
-  const oldRank = getRankForLevel(level).current.name;
-
-  while (xp >= xpNeededForLevel(level)) {
-    xp -= xpNeededForLevel(level);
-    level += 1;
-  }
-
-  const newRank = getRankForLevel(level).current.name;
-  const notifications = [...prev.notifications];
-  if (newRank !== oldRank) {
-    notifications.unshift({
-      id: `rank-${level}-${Date.now()}`,
-      title: `Rank Up: ${newRank}!`,
-      body: `You reached Level ${level} and unlocked the ${newRank} badge!`,
-      timeLabel: 'Just now',
-      read: false,
-    });
-  }
-
-  return {
-    ...prev,
-    level,
-    xp,
-    gold: prev.gold + (opts.gold ?? 0),
-    diamonds: prev.diamonds + (opts.diamonds ?? 0),
-    notifications: notifications.slice(0, 12),
-  };
+  const next = applyProgressionRewards(prev, opts);
+  return withRankNotice(prev, next);
 }

@@ -13,8 +13,12 @@ import {
   applyStartReady,
   beginMatchStart,
   cancelMatchStart,
+  canUseVariant,
   computeSyncStateHash,
+  consumeVariant,
   enforceStartDeadline,
+  parseMagnetVariantId,
+  sanitizeSkinId,
   startReadyKey,
   type MatchOverPayload,
   type RoomConfig,
@@ -205,7 +209,10 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
     }
 
-    const body = (await c.req.json().catch(() => ({}))) as Partial<RoomConfig>;
+    const body = (await c.req.json().catch(() => ({}))) as Partial<RoomConfig> & {
+      skinId?: unknown;
+    };
+    const hostSkinId = sanitizeSkinId(body?.skinId);
     const roomId = crypto.randomUUID();
     const roomCode = generateRoomCode();
     const config: RoomConfig = {
@@ -232,6 +239,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           id: claims.sub,
           name: claims.username,
           avatarUrl: myAvatarUrl,
+          skinId: hostSkinId,
           color: PLAYER_COLORS[0],
           remainingMagnets: config.magnetsPerPlayer,
           isHost: true,
@@ -286,6 +294,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     const code = c.req.param('code').trim().toUpperCase();
+    const joinerSkinId = sanitizeSkinId(c.req.query('skinId'));
     const roomId = await deps.store.get(RedisKeys.roomCode(code));
     if (!roomId) {
       return c.json({ error: 'ROOM_NOT_FOUND' }, 404);
@@ -307,6 +316,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         existing.connected = true;
         existing.name = claims.username;
         existing.avatarUrl = myAvatarUrl;
+        if (joinerSkinId) existing.skinId = joinerSkinId;
         await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(snapshot), 7200);
         return { snapshot, role: 'PLAYER' as const };
       }
@@ -324,6 +334,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           id: claims.sub,
           name: claims.username,
           avatarUrl: myAvatarUrl,
+          skinId: joinerSkinId,
           color: PLAYER_COLORS[snapshot.players.length % PLAYER_COLORS.length],
           remainingMagnets: snapshot.config.magnetsPerPlayer,
           isHost: snapshot.players.length === 0,
@@ -861,9 +872,10 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       turn?: number;
       xFp?: number;
       yFp?: number;
-      variantId?: 'STANDARD';
+      variantId?: string;
     };
-    const { turn, xFp, yFp, variantId = 'STANDARD' } = body;
+    const { turn, xFp, yFp } = body;
+    const variantId = parseMagnetVariantId(body.variantId);
     if (typeof turn !== 'number' || typeof xFp !== 'number' || typeof yFp !== 'number') {
       return c.json({ error: 'INVALID_PAYLOAD' }, 400);
     }
@@ -877,13 +889,19 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       if (room.activePlayerId !== claims.sub) return { error: 'NOT_YOUR_TURN' as const, status: 403 as const };
       if (turn !== room.currentTurn) return { error: 'STALE_TURN' as const, status: 409 as const };
 
+      const activeIdx = room.players.findIndex((p) => p.id === claims.sub);
+      const activePlayer = room.players[activeIdx];
+      if (!activePlayer) return { error: 'PLAYER_NOT_IN_ROOM' as const, status: 403 as const };
+      if (!canUseVariant(activePlayer, variantId)) {
+        return { error: 'VARIANT_UNAVAILABLE' as const, status: 400 as const };
+      }
+
       const check = validatePlacement(room.worldState, { x: xFp, y: yFp }, variantId);
       if (!check.valid) {
         return { error: check.reason ?? 'INVALID_PLACEMENT', status: 400 as const };
       }
 
-      const activeIdx = room.players.findIndex((p) => p.id === claims.sub);
-      const activePlayer = room.players[activeIdx];
+      consumeVariant(activePlayer, variantId);
       activePlayer.remainingMagnets -= 1;
 
       const simResult = placeMagnetAndSimulate(
@@ -990,7 +1008,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       emoteId: body?.emoteId ?? '👍',
       ts: Date.now(),
     };
-    await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 6);
+    await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 30);
     await wakeRelayWithEmote(
       c.env,
       deps.store,

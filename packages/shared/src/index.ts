@@ -26,6 +26,10 @@ export interface PlayerSlot {
   id: string;
   name: string;
   avatarUrl?: string | null;
+  /** Cosmetic magnet skin chosen by the player (validated by `sanitizeSkinId`). */
+  skinId?: string | null;
+  /** Remaining special-magnet uses for this match (merged with DEFAULT_VARIANT_USES). */
+  variantUses?: Record<string, number> | null;
   color: string;
   isBot: boolean;
   mmr: number;
@@ -33,6 +37,61 @@ export interface PlayerSlot {
   connected: boolean;
   ready: boolean;
   isHost: boolean;
+}
+
+/** One of each special magnet per player per match, on top of unlimited STANDARD. */
+export const DEFAULT_VARIANT_USES: Record<string, number> = {
+  HEAVY_PULL: 1,
+  REPULSOR: 1,
+  MINI_LOW_PULL: 1,
+};
+
+export const MAGNET_VARIANT_IDS: MagnetVariantId[] = [
+  'STANDARD',
+  'HEAVY_PULL',
+  'REPULSOR',
+  'MINI_LOW_PULL',
+];
+
+/** Server-side parse of an untrusted variant id from a client payload. */
+export function parseMagnetVariantId(value: unknown): MagnetVariantId {
+  return typeof value === 'string' && (MAGNET_VARIANT_IDS as string[]).includes(value)
+    ? (value as MagnetVariantId)
+    : 'STANDARD';
+}
+
+export function getVariantUses(player: Pick<PlayerSlot, 'variantUses'>): Record<string, number> {
+  return { ...DEFAULT_VARIANT_USES, ...(player.variantUses ?? {}) };
+}
+
+export function canUseVariant(
+  player: Pick<PlayerSlot, 'variantUses'>,
+  variantId: MagnetVariantId
+): boolean {
+  if (variantId === 'STANDARD') return true;
+  return (getVariantUses(player)[variantId] ?? 0) > 0;
+}
+
+/** Consumes one use; returns false (and changes nothing) when none are left. */
+export function consumeVariant(
+  player: Pick<PlayerSlot, 'variantUses'>,
+  variantId: MagnetVariantId
+): boolean {
+  if (variantId === 'STANDARD') return true;
+  const uses = getVariantUses(player);
+  if ((uses[variantId] ?? 0) <= 0) return false;
+  uses[variantId] -= 1;
+  player.variantUses = uses;
+  return true;
+}
+
+const SKIN_ID_PATTERN = /^[a-z0-9_]{1,24}$/;
+
+/** Keeps cosmetic skin ids safe to store in snapshots and render in the client. */
+export function sanitizeSkinId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return SKIN_ID_PATTERN.test(trimmed) ? trimmed : null;
 }
 
 export interface WsEnvelope<T = unknown> {
@@ -300,3 +359,5 @@ export const DEFAULT_OFFLINE_CONFIG: RoomConfig = {
   playerCap: 2,
   allowSpectators: false,
 };
+
+export * from './progression.js';

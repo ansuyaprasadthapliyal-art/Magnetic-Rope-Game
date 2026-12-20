@@ -13,6 +13,10 @@ import {
   applyStartReady,
   beginMatchStart,
   cancelMatchStart,
+  canUseVariant,
+  consumeVariant,
+  parseMagnetVariantId,
+  sanitizeSkinId,
   type MatchOverPayload,
   type RoomConfig,
   type RoomSnapshotPayload,
@@ -73,7 +77,7 @@ export interface RoomRoutesDeps {
 }
 
 export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): void {
-  app.post<{ Body: Partial<RoomConfig> }>('/v1/rooms', async (req, reply) => {
+  app.post<{ Body: Partial<RoomConfig> & { skinId?: unknown } }>('/v1/rooms', async (req, reply) => {
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
@@ -83,6 +87,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
 
     const roomId = crypto.randomUUID();
     const roomCode = generateRoomCode();
+    const hostSkinId = sanitizeSkinId(req.body?.skinId);
     const config: RoomConfig = {
       ropeSize: req.body?.ropeSize ?? DEFAULT_OFFLINE_CONFIG.ropeSize,
       surface: req.body?.surface ?? DEFAULT_OFFLINE_CONFIG.surface,
@@ -106,6 +111,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
           id: claims.sub,
           name: claims.username,
           avatarUrl: myAvatarUrl,
+          skinId: hostSkinId,
           color: PLAYER_COLORS[0],
           remainingMagnets: config.magnetsPerPlayer,
           isHost: true,
@@ -147,7 +153,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
     });
   });
 
-  app.get<{ Params: { code: string } }>('/v1/rooms/:code', async (req, reply) => {
+  app.get<{ Params: { code: string }; Querystring: { skinId?: string } }>('/v1/rooms/:code', async (req, reply) => {
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
@@ -156,6 +162,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
     }
 
     const code = req.params.code.trim().toUpperCase();
+    const joinerSkinId = sanitizeSkinId(req.query?.skinId);
     const roomId = await deps.store.get(RedisKeys.roomCode(code));
     if (!roomId) {
       return reply.status(404).send({ error: 'ROOM_NOT_FOUND' });
@@ -176,6 +183,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
         existing.connected = true;
         existing.name = claims.username;
         existing.avatarUrl = myAvatarUrl;
+        if (joinerSkinId) existing.skinId = joinerSkinId;
         await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(snapshot), 7200);
         return { snapshot, role: 'PLAYER' as const };
       }
@@ -193,6 +201,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
           id: claims.sub,
           name: claims.username,
           avatarUrl: myAvatarUrl,
+          skinId: joinerSkinId,
           color: PLAYER_COLORS[snapshot.players.length % PLAYER_COLORS.length],
           remainingMagnets: snapshot.config.magnetsPerPlayer,
           isHost: snapshot.players.length === 0,
@@ -559,14 +568,15 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
 
   app.post<{
     Params: { roomId: string };
-    Body: { turn?: number; xFp?: number; yFp?: number; variantId?: 'STANDARD' };
+    Body: { turn?: number; xFp?: number; yFp?: number; variantId?: string };
   }>('/v1/rooms/id/:roomId/place', async (req, reply) => {
     const claims = getRoomTokenClaims(req, deps.jwtSecret);
     if (!claims || claims.roomId !== req.params.roomId || claims.role !== 'PLAYER') {
       return reply.status(401).send({ error: 'INVALID_ROOM_TOKEN' });
     }
 
-    const { turn, xFp, yFp, variantId = 'STANDARD' } = req.body ?? {};
+    const { turn, xFp, yFp } = req.body ?? {};
+    const variantId = parseMagnetVariantId(req.body?.variantId);
     if (typeof turn !== 'number' || typeof xFp !== 'number' || typeof yFp !== 'number') {
       return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
     }
@@ -580,13 +590,19 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
       if (room.activePlayerId !== claims.sub) return { error: 'NOT_YOUR_TURN' as const, status: 403 as const };
       if (turn !== room.currentTurn) return { error: 'STALE_TURN' as const, status: 409 as const };
 
+      const activeIdx = room.players.findIndex((p) => p.id === claims.sub);
+      const activePlayer = room.players[activeIdx];
+      if (!activePlayer) return { error: 'PLAYER_NOT_IN_ROOM' as const, status: 403 as const };
+      if (!canUseVariant(activePlayer, variantId)) {
+        return { error: 'VARIANT_UNAVAILABLE' as const, status: 400 as const };
+      }
+
       const check = validatePlacement(room.worldState, { x: xFp, y: yFp }, variantId);
       if (!check.valid) {
         return { error: check.reason ?? 'INVALID_PLACEMENT', status: 400 as const };
       }
 
-      const activeIdx = room.players.findIndex((p) => p.id === claims.sub);
-      const activePlayer = room.players[activeIdx];
+      consumeVariant(activePlayer, variantId);
       activePlayer.remainingMagnets -= 1;
 
       const simResult = placeMagnetAndSimulate(
@@ -680,7 +696,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRoutesDeps): 
         emoteId: req.body?.emoteId ?? '👍',
         ts: Date.now(),
       };
-      await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 6);
+      await deps.store.set(roomEmoteKey(claims.roomId), JSON.stringify(payload), 30);
       reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return reply.send({ ok: true });
     }

@@ -11,6 +11,7 @@ const ROPE_OPTIONS: Array<{ id: RopeSize; label: string; desc: string }> = [
   { id: 'SMALL', label: 'Small', desc: 'Blitz' },
   { id: 'MEDIUM', label: 'Medium', desc: 'Balanced' },
   { id: 'LARGE', label: 'Large', desc: 'Extended' },
+  { id: 'XLARGE', label: 'X-Large', desc: '4–6 Players' },
   { id: 'FIGURE8', label: 'Figure-8', desc: 'Pinched' },
 ];
 

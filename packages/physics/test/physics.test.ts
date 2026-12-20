@@ -118,6 +118,21 @@ describe('Magnetic Dipole Simulation & Snap Resolution', () => {
     const far = evaluateMagneticTensionAt(world, { x: toFp(160), y: 0 });
     expect(near.netForceMagFp).toBeGreaterThan(far.netForceMagFp);
   });
+
+  it('documents the field reach against static friction', () => {
+    const world = createInitialWorldState('MEDIUM', 'WOOD');
+    placeMagnetAndSimulate(world, 'p1', { x: 0, y: 0 });
+    const forceAt = (centerDist: number) =>
+      fromFp(evaluateMagneticTensionAt(world, { x: toFp(centerDist), y: 0 }).netForceMagFp);
+    const friction = fromFp(world.surfaceProfile.staticFrictionThresholdFp);
+
+    // Stones start sliding only when the pull beats friction, and the field
+    // is strictly local: nothing beyond the configured influence radius.
+    expect(forceAt(38)).toBeGreaterThan(friction);
+    expect(forceAt(38)).toBeGreaterThan(forceAt(58));
+    expect(forceAt(58)).toBeGreaterThan(forceAt(78));
+    expect(forceAt(160)).toBe(0);
+  });
 });
 
 describe('Bit-Identical Determinism', () => {
@@ -153,5 +168,37 @@ describe('AI Bot Evaluator', () => {
     expect(move).not.toBeNull();
     expect(move!.expectedSnaps).toBe(0);
     expect(validatePlacement(world, { x: move!.xFp, y: move!.yFp })).toEqual({ valid: true });
-  });
+  }, 60_000);
+
+  it('never stalls on an open board at any difficulty', () => {
+    const world = createInitialWorldState('SMALL', 'WOOD');
+    for (const difficulty of ['EASY', 'MEDIUM', 'HARD'] as const) {
+      const move = chooseBotPlacement(world, 'bot1', difficulty, 7);
+      expect(move).not.toBeNull();
+    }
+  }, 60_000);
+
+  it('is deterministic for the same board and seed', () => {
+    const world = createInitialWorldState('FIGURE8', 'ICE');
+    placeMagnetAndSimulate(world, 'p1', { x: 0, y: 0 });
+    const first = chooseBotPlacement(world, 'bot1', 'HARD', 123);
+    const second = chooseBotPlacement(world, 'bot1', 'HARD', 123);
+    expect(first).toEqual(second);
+  }, 60_000);
+
+  it('keeps a crowded board stable on HARD', () => {
+    const world = createInitialWorldState('MEDIUM', 'WOOD');
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: toFp(70), y: 0 },
+      { x: toFp(-70), y: 0 },
+      { x: 0, y: toFp(70) },
+      { x: 0, y: toFp(-70) },
+    ]) {
+      placeMagnetAndSimulate(world, 'p1', point);
+    }
+    const move = chooseBotPlacement(world, 'bot1', 'HARD', 5);
+    expect(move).not.toBeNull();
+    expect(move!.expectedSnaps).toBe(0);
+  }, 60_000);
 });

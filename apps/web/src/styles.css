@@ -1571,6 +1571,9 @@ body::-webkit-scrollbar,
 .dosely-snav {
   width: 100%;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
 }
 
 .dosely-snav__group {
@@ -1578,11 +1581,7 @@ body::-webkit-scrollbar,
 }
 
 .dosely-snav__items {
-  display: flex;
-  flex: 1;
-  justify-content: space-around;
-  align-items: center;
-  gap: 2px;
+  display: contents;
 }
 
 .dosely-snav__item {
@@ -1592,11 +1591,11 @@ body::-webkit-scrollbar,
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 4px 6px;
+  padding: 4px 2px;
   border-radius: 999px;
   color: #264541;
   min-height: 54px;
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease;
 }
@@ -1613,9 +1612,14 @@ body::-webkit-scrollbar,
   flex-shrink: 0;
 }
 
+.dosely-snav__ico:has(.dosely-ico-img) {
+  background: transparent;
+  box-shadow: none;
+}
+
 .dosely-ico-img {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
   display: block;
 }
@@ -1650,6 +1654,9 @@ body::-webkit-scrollbar,
   color: #4d6662;
   line-height: 1.05;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dosely-snav__item.is-active {
@@ -1664,7 +1671,7 @@ body::-webkit-scrollbar,
 .dosely-snav__count {
   position: absolute;
   top: 2px;
-  right: calc(50% - 24px);
+  right: calc(50% - 20px);
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -1676,6 +1683,18 @@ body::-webkit-scrollbar,
   display: grid;
   place-items: center;
   border: 2px solid #f7fcfa;
+}
+
+@media (max-width: 420px) {
+  .dosely-snav__ico,
+  .dosely-ico-img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .dosely-snav__label {
+    font-size: 9.5px;
+  }
 }
 
 @media (min-width: 560px) and (max-width: 1023px) {
@@ -1787,6 +1806,8 @@ body::-webkit-scrollbar,
     flex: 1;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
     gap: 14px;
     min-height: 0;
     overflow-y: auto;
@@ -1826,6 +1847,8 @@ body::-webkit-scrollbar,
   }
 
   .dosely-snav__item {
+    flex: none;
+    width: 100%;
     flex-direction: row;
     justify-content: flex-start;
     height: 48px;

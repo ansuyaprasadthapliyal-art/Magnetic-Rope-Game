@@ -47,6 +47,8 @@ function captureKeyframe(
 export interface SimOptions {
   recordKeyframes?: boolean;
   maxTicks?: number;
+  /** Exit as soon as a snap is detected (bot lookahead only needs the verdict). */
+  stopOnSnap?: boolean;
 }
 
 /**
@@ -154,6 +156,7 @@ export function runTurnSimulation(world: WorldState, options?: SimOptions): SimR
       if (recordKeyframes) {
         keyframes.push(captureKeyframe(world, totalTicks, newSnaps));
       }
+      if (options?.stopOnSnap) break;
     } else if (recordKeyframes && totalTicks % 2 === 0) {
       keyframes.push(captureKeyframe(world, totalTicks));
     }

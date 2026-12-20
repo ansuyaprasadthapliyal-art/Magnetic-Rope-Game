@@ -410,14 +410,36 @@
   - Magnet overlap: the opponent drag ghost (`remoteDrag`) is never cleared on turn change or simulation; the optimistic pending drop can render alongside the authoritative magnet; `App.tsx` `onSimulation` rewrites `ownerId: sim.placedBy` for every magnet on the board.
   - Skins: `drawHematiteMagnet` uses one global `activeSkinId` (`HematitePieceRenderer.ts`); `PlayerSlot` has no skin field (`packages/shared/src/index.ts`).
 - **Proposed plan:** (A) Quick Chat reliability: include `id`/`ts` in every relay payload, server-clock-safe stale filtering, reset dedupe per room, 30s TTL, dual-path send with fallback, remove the silent 800ms drop or surface it; (B) Overlap: clear the drag ghost on turn/simulation/snapshot plus an inactive broadcast, gate the pending drop by turn, dedupe magnets by id, preserve original `ownerId`; (C) Skins: optional `skinId` on `PlayerSlot`, send the equipped skin on create/join/enqueue, renderer takes a per-magnet skin with deterministic per-index fallback, reserves use the player's skin; (D) verification: typecheck/test/build, two-client local repro, then user two-device QA.
-- **Status:** IMPLEMENTED and VERIFIED LOCALLY on December 20, 2026. Not deployed yet.
+- **Status:** DEPLOYED December 20, 2026 (Worker `7f20b1d6-06c8-4ccc-85b9-10611c00e291`; Pages `a4fa5011.magnetic-rope-game.pages.dev`).
 - **Implemented:**
   - **Quick Chat:** relay `EMOTE` payloads now always carry `id` + `ts` (legacy WS included); the Durable Object persists relay emotes to Redis with the same id (30s TTL), so relay and REST agree; DO rate limit `800ms -> 300ms`; Redis emote TTL `6s -> 30s` in Worker + legacy; `sendEmote` no longer uses the WebRTC fast-path (it had no delivery fallback) and only uses an authenticated relay; stale filtering moved to `apps/web/src/engine/emoteSync.ts` and never drops an emote when the server clock offset is unknown.
   - **Overlap:** `App.tsx` clears `remoteDrag` on simulation/turn start and expires a lost ghost after 1.2s; `onSimulation` preserves each magnet's real `ownerId`/variant/physics fields and dedupes by id; the pending optimistic drop draws only while `canInteract`; the DO broadcasts an inactive `DRAG_PREVIEW` and deletes the drag key on place and on turn-timeout auto-drop.
   - **Skins:** `PlayerSlot.skinId?` + `sanitizeSkinId` in `@mrg/shared`; Worker and legacy room create/join and matchmaking carry the equipped skin; `apps/web/src/engine/playerSkins.ts` resolves one distinct skin per seat with a 6-skin fallback palette; `drawHematiteMagnet` accepts a per-stone `skinId`; board/drag/ghost/pending/reserves all use the player's skin.
 - **Tests added:** `apps/web/test/emoteSync.test.ts` (8), `apps/web/test/playerSkins.test.ts` (4); the web suite is now 79 tests.
-- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 79/79); `npm.cmd run build` PASS (`/assets/index-BIZD5b6q.js`). Runtime 4P browser check confirmed four distinct skins and no ghost magnet; console showed only the expected local API/Google-origin errors.
-- **Next:** deploy Worker + Pages after approval (the Worker changed), then two-device Quick Chat QA.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 79/79); `npm.cmd run build` PASS (`/assets/index-Ou2qgmJ3.js`, CSS `/assets/index-DhjI_iGN.css`). Runtime 4P browser check confirmed four distinct skins and no ghost magnet; console showed only the expected local API/Google-origin errors.
+- **Deployment (December 20, 2026):** Worker deployed as version `7f20b1d6-06c8-4ccc-85b9-10611c00e291`; Pages deployed as `https://a4fa5011.magnetic-rope-game.pages.dev` (production `main`). Canonical site serves `index-Ou2qgmJ3.js` + `index-DhjI_iGN.css` (both 200); Worker `/health` 200 with `hasRedis:true, hasNeonSql:true`.
+- **Next:** two-device Quick Chat QA on production (emotes in lobby / STARTING / match / result, both directions), plus a check that each player sees distinct magnet skins.
+
+---
+
+## Game Balance, Bot Difficulty & Magnetism Plan (Proposed December 20, 2026)
+- **User reports:** EASY/MEDIUM/HARD bots feel the same; HARD should be nearly unbeatable; the magnetic field feels weak / magnets feel few; a small rope with 4 players and 10 magnets feels unplayable and the game is not interesting enough.
+- **Verified findings (read-only):**
+  - `packages/physics/src/ai/botEvaluator.ts`: difficulty only changes attempts (30/50/75) and simulations (6/10/14) plus a tension weight; HARD rewards high tension next to stones (a self-snap risk) with no opponent modelling; lookahead uses `maxTicks: 150` while the real cap is `MAX_SIM_TICKS = 240`; EASY still fully avoids snaps; candidates are sampled from the preset ellipse instead of the actual rope polygon; the bot can return `null` and stall its turn; no time budget.
+  - Magnetism (`packages/physics/src/solver/dipoleForces.ts`, `presets.ts`): `magneticConstantFp = toFp(4200000)`, `maxInfluenceRadiusFp = toFp(80)`, `SOFTENING_FP = toFp(220)`. Force is about 154 at 30 world units edge distance vs static friction WOOD 95 / FELT 165 / ICE 32, tapering to 0 at 80; snapping needs center distance <= 30.5.
+  - Arena economy: SMALL fits roughly 78 magnets by circle packing, so 4P x 10 = 40 fits physically, but crowding causes snap chains; reserve towers render at most 6 stones for 3+ players (`HematitePieceRenderer.ts`), so a 10-magnet reserve looks like 6; `DEFAULT_OFFLINE_CONFIG` is MEDIUM with 10 magnets for every player count and there is no guidance.
+- **Proposed plan:** (A) Bot overhaul: HARD gets 2-ply trap search (my move -> opponent best response), EASY gets intentional blunder rates, full 240-tick lookahead, polygon-aware sampling, ring-scan fallback so it never stalls, a time budget, and deterministic self-play benchmarks; (B) Magnetism: document the force curve with tests, then tune softening/range and/or add the already-implemented magnet variants as a strategic mode; (C) Arena economy: player-count presets, capacity estimate/warning, full reserve display; (D) fix the exception cases.
+- **Status:** DEPLOYED December 20, 2026 - Worker version `361d9d4c-3f69-411a-af82-4b5bea807ec5`; Pages `https://c89b72e0.magnetic-rope-game.pages.dev` (production `main`); canonical site serves `/assets/index-BnmXmetv.js` and `/assets/index-DabK9XuZ.css` (200); Worker `/health` 200 with `hasRedis:true, hasNeonSql:true`.
+- **Implemented:**
+  - **Bot AI (`packages/physics/src/ai/botEvaluator.ts`):** explicit EASY/MEDIUM/HARD profiles; EASY has a real 40% blunder chance; MEDIUM keeps the tension heuristic; HARD scores "trap pressure" (how many of the opponent's sampled valid spots are already above the friction threshold). Candidates now come from the actual rope polygon plus tactical rings around existing stones, interleaved with random spots; ring-scan fallback (`pickAutoDropPoint`) guarantees the bot never stalls; lookahead caps are 100/160/200 ticks.
+  - **Lookahead cost (`packages/physics/src/simulation.ts`):** new `SimOptions.stopOnSnap` so bot rollouts exit as soon as a snap is detected.
+  - **Magnetism (`packages/physics/src/solver/dipoleForces.ts`, `presets.ts`):** `SOFTENING_FP` 220 -> 140 and `maxInfluenceRadiusFp` 80 -> 96 for a slightly stronger, longer-reaching field.
+  - **Arena economy (`apps/web/src/engine/matchPresets.ts`, new):** player-count suggestions (2P MEDIUM/10, 3P MEDIUM/10, 4P LARGE/8, 5P LARGE/7, 6P LARGE/6) + magnet-capacity estimate. `OfflineSetupModal.tsx` auto-applies the suggestion when the player count changes, shows a capacity/comfort line, and adds a "How to win" hint.
+  - **Reserve display (`HematitePieceRenderer.ts`):** shows up to 12 stones (compact) / 18 (full) instead of silently capping at 6/10.
+- **Tests:** physics 14 (new: never-stalls, determinism, crowded-board stability, field reach), web 90 (new: 4 `matchPresets` tests).
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 14/14, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 90/90); `npm.cmd run build` PASS (`/assets/index-BnmXmetv.js`). Setup modal visually checked at 4P (LARGE, 8 magnets, capacity line, rules hint).
+- **Follow-ups:** moving bot evaluation into a Web Worker for long late-game boards. Variant magnets are now implemented (next section).
+- **Next:** play-test the three bot levels on production (done - deployed), then variant magnets (implemented below).
 
 ---
 
@@ -434,3 +456,70 @@
   - Added current rank badge + name to Home player card (`HomeHubScreen.tsx`, no leaderboard on Home), Profile (`TabScreens.tsx`), Lobby (`PrivateLobbyScreen.tsx`, with `TODO` for remote levels), and Result screen (`MatchResultScreen.tsx`).
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 86/86 including `ranks.test.ts`); `npm.cmd run build` PASS.
 - **Deploy:** Cloudflare Pages `https://17eee76f.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Variant Magnets Mode (Implemented December 20, 2026)
+- **Goal:** use the already-implemented `HEAVY_PULL`, `REPULSOR` and `MINI_LOW_PULL` physics to add tactical depth.
+- **Loadout (`packages/shared/src/index.ts`):** `PlayerSlot.variantUses?` plus `DEFAULT_VARIANT_USES` (one of each special per player per match), `getVariantUses`, `canUseVariant`, `consumeVariant`, `MAGNET_VARIANT_IDS` and `parseMagnetVariantId`. STANDARD stays unlimited.
+- **Authoritative validation and consumption:** Durable Object `handlePlace`, Worker REST `/place`, legacy REST `/place` and legacy WS `PLACE_MAGNET` all parse the variant, check the active player's remaining uses, consume one only after a valid placement, and reject with `VARIANT_UNAVAILABLE` otherwise. The snapshot carries `variantUses`, so both devices see the same counts.
+- **Client (`apps/web`):** new `VariantSelector.tsx` in both offline and online match views (Standard / Heavy / Repulsor / Mini with counts, disabled when not your turn or out of uses); `ArenaCanvas` uses the selected variant for validation, drag magnet and pending drop radius, forwards it to `onPlaceMagnet`, and draws a dashed variant ring on placed stones; `LocalMatchEngine.submitPlacement` consumes uses; `RemoteMatchClient.sendPlaceMagnet` sends the variant over relay/REST/input-first.
+- **Tests:** `packages/shared/test/variants.test.ts` (5 tests). Full suite: physics 14, shared 14, server 3, web 90.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS; `npm.cmd run build` PASS (`/assets/index-BOYTT3lA.js`). Browser check: selected Repulsor, placed it (cyan ring, reserve 9/10, HUD 9/10), picker reset to Standard on the next turn.
+- **Status:** DEPLOYED December 20, 2026 - Worker `023ed58e-267a-48c5-9d11-2eb3d7da33e2`; Pages `https://931c39dd.magnetic-rope-game.pages.dev`; canonical site serves `/assets/index-BOYTT3lA.js`; Worker `/health` 200.
+
+---
+
+## Bot Web Worker (Implemented December 20, 2026)
+- **Problem:** HARD bot search on a crowded late-game board ran on the main thread and could freeze the arena animation for 1-2s+.
+- **Implementation:**
+  - New `apps/web/src/workers/botWorker.ts`: receives `{ id, world, botPlayerId, difficulty, seed }`, runs `chooseBotPlacement`, posts `{ id, move }`.
+  - `apps/web/src/App.tsx`: creates the worker when available, clones the world with `structuredClone`, tracks an in-flight request key, ignores stale replies by request id, and applies the move only if the bot is still the active player. A 4s watchdog invalidates the request and falls back to the synchronous path so a dead worker can never stall a match.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 90); `npm.cmd run build` PASS - Vite emits the worker as a separate `botWorker-CpuCAfod.js` (13.46 kB) chunk. Browser check: 2P match with Player 2 as BOT - the bot placed through the worker, both reserves went to 9/10, and the turn returned to Player 1.
+- **Status:** IMPLEMENTED and VERIFIED LOCALLY. Not deployed.
+
+---
+
+## Mobile Nav Bar Equal Spacing & Single-Circle Icons (Fixed December 20, 2026)
+- **Root Cause:**
+  1. `.dosely-snav__items` had `flex: 1` inside `.dosely-snav` (`display: flex`), forcing a 50%/50% split between the `Main Menu` group (3 items) and `Compete` group (2 visible items on mobile), crowding the left 3 tabs (`Home`, `Customize`, `Daily Tasks`).
+  2. `.dosely-snav__ico` drew a `36px` white circle with shadow while `.dosely-ico-img` (`38px`) rendered custom SVGs (`style.svg`, `daily-task.svg`, `ranking.svg`, `profile.svg`) that already contain their own white circle + drop shadow, creating a double-circle halo.
+- **Changes (`apps/web/src/styles.css`):**
+  - Set `.dosely-snav__items { display: contents; }` on mobile (`< 1024px`) and `flex: 1 1 0; min-width: 0;` on `.dosely-snav__item` so all 5 visible tabs share width equally.
+  - Extended `.dosely-desktop-only` hide rule to `@media (max-width: 1023px)` so tablet/mobile bottom bars stay 5-tab.
+  - Added `.dosely-snav__ico:has(.dosely-ico-img)` to strip the redundant outer circle/shadow and matched `.dosely-ico-img` to `36px` (`34px` at `<= 420px`) with ellipsis-safe labels and aligned `.dosely-snav__count`.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 90); `npm.cmd run build` PASS. Browser QA at `390x844` (5 evenly spaced tabs, 0 overlap, single-circle icons) and `1440x900` (desktop sidebar intact).
+- **Status:** DEPLOYED December 20, 2026 — Cloudflare Pages `https://fa894536.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Core Gameplay Overhaul — Stronger Magnetic Field, Pure Classic Mode, XLARGE Rope, 2-Ply Minimax Bot (Deployed December 20, 2026)
+- **Magnetic Physics (`packages/physics/src/presets.ts`, `solver/dipoleForces.ts`, `solver/unionFindSnap.ts`):**
+  - `magneticConstantFp` `4.2M → 12M`, `maxInfluenceRadiusFp` `96 → 132`, `snapGapFp` `2.5 → 3.0`.
+  - Lowered static friction thresholds (`FELT 165 → 120`, `WOOD 95 → 70`, `ICE 32 → 24`) and damping slightly (`3.8 / 2.3 / 0.8`), extending single-magnet breakaway distance on FELT from `~29px` to `~46px` edge-to-edge.
+  - Raised `CLUSTER_PULL_ATTENUATION_FP` `0.55 → 0.72` and `MAX_ACCEL_FP` `3800 → 4600`; fixed rigid-body separation loop in `unionFindSnap.ts` to separate regardless of polarity.
+- **Pure Classic Magnets (`apps/web/src/App.tsx`):**
+  - Removed `VariantSelector` (`Standard / Heavy / Repulsor / Mini`) from offline and online match HUDs and locked `selectedVariant="STANDARD"` (backend schema stays backward-compatible).
+- **`XLARGE` Arena (`330px`) for 4–6 Players:**
+  - Added `XLARGE` to `RopeSize`, `ROPE_PRESETS`, `matchPresets.ts` (`2P: MEDIUM/9`, `3P: LARGE/8`, `4P: XLARGE/8`, `5P: XLARGE/7`, `6P: XLARGE/6`), `OfflineSetupModal.tsx`, `OnlineLobbyScreen.tsx`, and `SetupScreen.tsx`.
+- **Bot AI Ladder (`packages/physics/src/ai/botEvaluator.ts`):**
+  - `EASY`: `8` sims, `45%` blunder chance.
+  - `MEDIUM`: `20` sims + `5×5` grid, `14%` blunder chance, `tensionWeight: 0.45`.
+  - `HARD`: `28` full rollouts (`maxTicks: 200`, `stopOnSnap: true`) over `7×7` spatial grid + tactical rings + **2-ply minimax (`minimaxTopK: 10`, `verifyBestReply: true`)** inside `botWorker.ts` (`~1.7s` per move in Node).
+- **Near-Miss Tension (`apps/web/src/App.tsx`):**
+  - `finalizeOfflineTurn` detects non-snapping shifts `>= 3.5px` and triggers a `CLOSE CALL! Shifted X.Xpx` banner + light haptic.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 14/14, `@mrg/shared` 14/14, `@mrg/server` 3/3, `@mrg/web` 90/90 including updated `matchPresets.test.ts`); `npm.cmd run build` PASS.
+- **Deploy:** Worker `c5718953-d1e6-47cd-a8a6-8281229e1b6d` (`https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev`); Pages `https://7da45677.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Sidebar Desktop/Tablet Fix & Bot Worker Reliability (Deployed December 20, 2026)
+- **Desktop/Tablet Sidebar (`apps/web/src/styles.css`):**
+  - Reset `.dosely-snav { align-items: stretch; justify-content: flex-start; }` and `.dosely-snav__item { flex: none; width: 100%; }` inside `@media (min-width: 1024px)` so `Main Menu` and `Compete` stack naturally at full width (`214px × 48px`, `14px` group gap).
+  - Restored `.dosely-desktop-only` hide rule to `@media (max-width: 767px)` so tablets (`820×1180`) show all 6 evenly spaced tabs while phones (`390×844`) stay a 5-tab bar.
+- **Bot Worker Lifecycle (`apps/web/src/App.tsx`) & Tactical Rings (`packages/physics/src/ai/botEvaluator.ts`):**
+  - Added `spawnBotWorker` with `worker.onerror`, immediate fallback on `postMessage` error, `useEffect` reset of `botRequestKeyRef` on new match/rematch, worker termination on `5s` watchdog timeout before running a fast `MEDIUM` fallback, and proper dependency array on the bot turn effect.
+  - Updated tactical rings for the stronger magnetic field (`76, 92, 108px`) and pre-filtered wildly unstable spots (`> 2.2×` breakaway threshold).
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 14/14, `@mrg/shared` 14/14, `@mrg/server` 3/3, `@mrg/web` 90/90); `npm.cmd run build` PASS. Browser QA PASS at `1440×900` (all 6 items `214×48`, `14px` group gap), `820×1180` (all 6 tabs `102×58`), `390×844` (5 tabs `68.8×55`), and live `HARD` bot turn (`9/10` vs `9/10`, zero game errors).
+- **Deploy:** Worker `9ee5fae5-3bba-4b0f-b3bc-ac69759f81ad` (`https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev`); Pages `https://42b57b8d.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** Play-test live on `https://magnetic-rope-game.pages.dev` (check sidebar on laptop/tablet/phone and `HARD` bot behavior).

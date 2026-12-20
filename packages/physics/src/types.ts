@@ -1,6 +1,6 @@
 import type { Vec2Fp } from './math/vec2Fp.js';
 
-export type RopeSize = 'SMALL' | 'MEDIUM' | 'LARGE' | 'FIGURE8';
+export type RopeSize = 'SMALL' | 'MEDIUM' | 'LARGE' | 'XLARGE' | 'FIGURE8';
 export type SurfaceTheme = 'FELT' | 'WOOD' | 'ICE';
 export type MagnetVariantId = 'STANDARD' | 'HEAVY_PULL' | 'REPULSOR' | 'MINI_LOW_PULL';
 

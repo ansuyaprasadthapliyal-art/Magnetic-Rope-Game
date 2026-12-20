@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { RedisKeys, type KeyValueStore } from '@mrg/database';
 import { createInitialWorldState, type RopeSize } from '@mrg/physics';
-import { PLAYER_COLORS, beginMatchStart, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
+import { PLAYER_COLORS, beginMatchStart, sanitizeSkinId, type RoomConfig, type RoomSnapshotPayload } from '@mrg/shared';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../auth/jwt.js';
 import { scheduleStartDeadline } from '../start-timer.js';
 
@@ -14,7 +14,7 @@ export interface MatchmakingDeps {
 
 export function registerMatchmakingRoutes(app: FastifyInstance, deps: MatchmakingDeps): void {
   app.post<{
-    Body: { region?: string; mode?: 'QUICK_MATCH' | 'RANKED'; ropeSize?: RopeSize };
+    Body: { region?: string; mode?: 'QUICK_MATCH' | 'RANKED'; ropeSize?: RopeSize; skinId?: unknown };
   }>('/v1/matchmaking/enqueue', async (req, reply) => {
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
@@ -25,6 +25,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
 
     const mode = req.body?.mode ?? 'QUICK_MATCH';
     const ropeSize: RopeSize = req.body?.ropeSize ?? 'MEDIUM';
+    const mySkinId = sanitizeSkinId(req.body?.skinId);
     // Single global queue so players in any country & any rope preference match instantly
     const queueKey = RedisKeys.mmQueue('global', mode, 'ANY');
 
@@ -36,6 +37,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
     // Match any active player globally regardless of MMR distance
     const candidates = await deps.store.zrangeByScore(queueKey, -100000, 100000);
     let opponentId: string | undefined;
+    let opponentSkinId: string | null = null;
     for (const candidateId of candidates) {
       if (candidateId === claims.sub) continue;
       const ticketRaw = await deps.store.get(RedisKeys.mmTicket(candidateId));
@@ -46,6 +48,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
       const ticket = JSON.parse(ticketRaw);
       if (ticket.status === 'QUEUED') {
         opponentId = candidateId;
+        opponentSkinId = sanitizeSkinId(ticket.skinId);
         break;
       }
       await deps.store.zrem(queueKey, candidateId);
@@ -80,6 +83,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
             id: opponentId,
             name: oppName,
             avatarUrl: oppAvatarUrl,
+            skinId: opponentSkinId,
             color: PLAYER_COLORS[0],
             remainingMagnets: config.magnetsPerPlayer,
             isHost: true,
@@ -92,6 +96,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
             id: claims.sub,
             name: claims.username,
             avatarUrl: myAvatarUrl,
+            skinId: mySkinId,
             color: PLAYER_COLORS[1],
             remainingMagnets: config.magnetsPerPlayer,
             isHost: false,
@@ -179,6 +184,7 @@ export function registerMatchmakingRoutes(app: FastifyInstance, deps: Matchmakin
         queueKey,
         ropeSize,
         username: claims.username,
+        skinId: mySkinId,
         mmr,
         enqueuedAt: Date.now(),
       }),

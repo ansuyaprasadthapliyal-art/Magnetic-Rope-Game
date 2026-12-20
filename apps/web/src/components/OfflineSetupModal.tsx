@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { BotDifficulty, RopeSize, SurfaceTheme } from '@mrg/physics';
 import { DEFAULT_OFFLINE_CONFIG, PLAYER_COLORS, type PlayerSlot, type RoomConfig } from '@mrg/shared';
+import { capacityFor, suggestMatchSetup } from '../engine/matchPresets';
 
 interface OfflineSetupModalProps {
   initialRopeSize: RopeSize;
@@ -34,6 +35,16 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
     'Player 5',
     'Player 6',
   ]);
+
+  const capacity = capacityFor(playerCount, magnetsPerPlayer, ropeSize);
+
+  const changePlayerCount = (next: number) => {
+    setPlayerCount(next);
+    // Auto-apply the recommended arena + magnet count; every control stays editable.
+    const suggestion = suggestMatchSetup(next);
+    setRopeSize(suggestion.ropeSize);
+    setMagnetsPerPlayer(suggestion.magnetsPerPlayer);
+  };
 
   const handleStart = () => {
     const config: RoomConfig = {
@@ -92,6 +103,21 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
           </button>
         </div>
 
+        <div
+          style={{
+            fontSize: '0.76rem',
+            lineHeight: 1.4,
+            color: '#5c4327',
+            background: 'rgba(198, 154, 83, 0.14)',
+            border: '1px solid rgba(198, 154, 83, 0.35)',
+            borderRadius: '10px',
+            padding: '8px 10px',
+          }}
+        >
+          <strong>How to win:</strong> be the first to empty your reserve. A magnetic snap
+          collects magnets back into your reserve - so avoid it.
+        </div>
+
         {/* Player Count */}
         <div>
           <div style={{ fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
@@ -104,7 +130,7 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
                 type="button"
                 className={playerCount === n ? 'btn-gold' : 'btn-cream'}
                 style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                onClick={() => setPlayerCount(n)}
+                onClick={() => changePlayerCount(n)}
               >
                 {n}P
               </button>
@@ -201,6 +227,7 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
               <option value="SMALL">Small (Blitz)</option>
               <option value="MEDIUM">Medium (Standard)</option>
               <option value="LARGE">Large (Extended)</option>
+              <option value="XLARGE">X-Large (4–6 Players)</option>
               <option value="FIGURE8">Figure-8</option>
             </select>
           </div>
@@ -246,6 +273,21 @@ export const OfflineSetupModal: React.FC<OfflineSetupModalProps> = ({
               +
             </button>
           </div>
+        </div>
+
+        <div
+          style={{
+            fontSize: '0.72rem',
+            lineHeight: 1.35,
+            marginTop: '-6px',
+            color: capacity.crowded ? '#a33a1f' : 'var(--ink-muted)',
+            fontWeight: capacity.crowded ? 700 : 500,
+          }}
+        >
+          {playerCount} players x {magnetsPerPlayer} = {capacity.total} magnets.{' '}
+          {capacity.crowded
+            ? `Crowded for ${ropeSize} - pick a larger arena or fewer magnets.`
+            : `Comfortable in ${ropeSize} (up to ~${capacity.comfortable}).`}
         </div>
 
         {/* Turn Timer */}

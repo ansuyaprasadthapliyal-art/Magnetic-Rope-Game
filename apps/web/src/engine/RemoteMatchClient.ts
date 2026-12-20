@@ -8,6 +8,7 @@ import type {
 } from '@mrg/shared';
 import { computeSyncStateHash, startReadyKey } from '@mrg/shared';
 import { placeMagnetAndSimulate, type MagnetVariantId } from '@mrg/physics';
+import { isEmoteStale, parseEmoteFrame } from './emoteSync';
 
 export interface RemoteClientCallbacks {
   onSnapshot: (snap: RoomSnapshotPayload) => void;
@@ -369,7 +370,10 @@ export class RemoteMatchClient {
     return data.user;
   }
 
-  async createCustomRoom(config: Partial<RoomConfig>): Promise<{
+  async createCustomRoom(
+    config: Partial<RoomConfig>,
+    skinId?: string
+  ): Promise<{
     roomId: string;
     roomCode: string;
     wsUrl: string;
@@ -383,7 +387,7 @@ export class RemoteMatchClient {
         'content-type': 'application/json',
         authorization: `Bearer ${this.authToken}`,
       },
-      body: JSON.stringify(config),
+      body: JSON.stringify(skinId ? { ...config, skinId } : config),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -392,7 +396,7 @@ export class RemoteMatchClient {
     return res.json();
   }
 
-  async joinRoomByCode(code: string): Promise<{
+  async joinRoomByCode(code: string, skinId?: string): Promise<{
     roomId: string;
     roomCode: string;
     wsUrl: string;
@@ -400,7 +404,8 @@ export class RemoteMatchClient {
     snapshot?: RoomSnapshotPayload;
   }> {
     if (!this.isGoogleAuthenticated) throw new Error('GOOGLE_AUTH_REQUIRED');
-    const res = await fetch(`${this.apiBase}/v1/rooms/${encodeURIComponent(code.trim().toUpperCase())}`, {
+    const query = skinId ? `?skinId=${encodeURIComponent(skinId)}` : '';
+    const res = await fetch(`${this.apiBase}/v1/rooms/${encodeURIComponent(code.trim().toUpperCase())}${query}`, {
       headers: { authorization: `Bearer ${this.authToken}` },
     });
     if (!res.ok) {
@@ -410,7 +415,7 @@ export class RemoteMatchClient {
     return res.json();
   }
 
-  async enqueueMatchmaking(ropeSize = 'MEDIUM'): Promise<any> {
+  async enqueueMatchmaking(ropeSize = 'MEDIUM', skinId?: string): Promise<any> {
     if (!this.isGoogleAuthenticated) throw new Error('GOOGLE_AUTH_REQUIRED');
     const res = await fetch(`${this.apiBase}/v1/matchmaking/enqueue`, {
       method: 'POST',
@@ -418,7 +423,7 @@ export class RemoteMatchClient {
         'content-type': 'application/json',
         authorization: `Bearer ${this.authToken}`,
       },
-      body: JSON.stringify({ region: 'global', mode: 'QUICK_MATCH', ropeSize }),
+      body: JSON.stringify({ region: 'global', mode: 'QUICK_MATCH', ropeSize, ...(skinId ? { skinId } : {}) }),
     });
     if (!res.ok) throw new Error('Matchmaking failed');
     return res.json();
@@ -896,29 +901,7 @@ export class RemoteMatchClient {
     emoteId: string;
     ts?: number;
   } | null {
-    const emote = raw as {
-      id?: unknown;
-      playerId?: unknown;
-      emoteId?: unknown;
-      ts?: unknown;
-      serverTs?: unknown;
-    } | null;
-    const playerId = typeof emote?.playerId === 'string' ? emote.playerId : null;
-    const emoteId = typeof emote?.emoteId === 'string' ? emote.emoteId : null;
-    if (!playerId || !emoteId) return null;
-    const id = typeof emote?.id === 'string' && emote.id ? emote.id : undefined;
-    const ts = typeof emote?.ts === 'number'
-      ? emote.ts
-      : typeof emote?.serverTs === 'number'
-        ? emote.serverTs
-        : undefined;
-    return {
-      key: id ?? `${playerId}:${emoteId}:${ts ?? ''}`,
-      id,
-      playerId,
-      emoteId,
-      ts,
-    };
+    return parseEmoteFrame(raw);
   }
 
   /**
@@ -941,7 +924,9 @@ export class RemoteMatchClient {
   private handleIncomingEmote(raw: unknown): void {
     const emote = this.parseIncomingEmote(raw);
     if (!emote) return;
-    if (typeof emote.ts === 'number' && Math.abs(this.getServerNowMs() - emote.ts) > 15000) {
+    if (
+      isEmoteStale(emote, this.getServerNowMs(), this.serverClockOffsetMs !== null)
+    ) {
       // Consume stale keys so polling does not repeatedly return the same payload.
       this.lastEmoteSeenKey = emote.key;
       this.lastEmoteSyncKey = emote.key;
@@ -1154,17 +1139,14 @@ export class RemoteMatchClient {
   }
 
   sendEmote(emoteId: string): void {
-    if (this.sendWebRtc('EMOTE', {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      playerId: this.userId,
-      emoteId,
-      ts: this.getServerNowMs(),
-    })) {
-      return;
-    }
-    // Prefer the live relay during PLAYING for low latency; REST polling will
-    // still deliver in lobby/STARTING when relay is not connected.
-    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+    // Emotes go through the authoritative relay/REST path only. The old
+    // WebRTC fast-path had no delivery fallback, so a half-dead data channel
+    // silently swallowed emotes.
+    if (
+      this.relayWs &&
+      this.relayWs.readyState === WebSocket.OPEN &&
+      this.relayAuthenticated
+    ) {
       this.sendRelay('SEND_EMOTE', { emoteId });
       return;
     }
@@ -1212,13 +1194,19 @@ export class RemoteMatchClient {
     }
   }
 
-  sendPlaceMagnet(turn: number, xFp: number, yFp: number, preStateHash?: string): void {
+  sendPlaceMagnet(
+    turn: number,
+    xFp: number,
+    yFp: number,
+    preStateHash?: string,
+    variantId: MagnetVariantId = 'STANDARD'
+  ): void {
     if (this.placeInFlight) return;
     const body = {
       turn,
       xFp,
       yFp,
-      variantId: 'STANDARD',
+      variantId,
       ...(preStateHash ? { preStateHash } : {}),
     };
 
@@ -1231,7 +1219,7 @@ export class RemoteMatchClient {
         playerId: this.userId,
         xFp,
         yFp,
-        variantId: 'STANDARD',
+        variantId,
         preStateHash,
         serverTs: Date.now(),
       });

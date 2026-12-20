@@ -5,6 +5,7 @@ import {
   pickAutoDropPoint,
   validatePlacement,
   type BotDifficulty,
+  type MagnetVariantId,
   type PhysicsKeyframe,
   type RopeSize,
   type SurfaceTheme,
@@ -36,6 +37,7 @@ import {
   type OfflineTurnOutcome,
 } from './engine/LocalMatchEngine';
 import { RemoteMatchClient, type AuthUserProfile } from './engine/RemoteMatchClient';
+import type { BotWorkerRequest, BotWorkerResponse } from './workers/botWorker';
 import {
   LOGIN_REWARDS_7DAY,
   applyXpAndRewards,
@@ -198,6 +200,14 @@ export const App: React.FC = () => {
   const remoteDragTimerRef = useRef<number | null>(null);
 
   const mmPollRef = useRef<number | null>(null);
+  const engineRef = useRef<LocalMatchEngine | null>(null);
+  const executeOfflinePlacementRef = useRef<
+    (xFp: number, yFp: number, variantId?: MagnetVariantId) => void
+  >(() => {});
+  const botWorkerRef = useRef<Worker | null>(null);
+  const botRequestSeqRef = useRef(0);
+  const botRequestKeyRef = useRef<string | null>(null);
+  const botRequestTimerRef = useRef<number | null>(null);
 
   if (!remoteClientRef.current) {
     remoteClientRef.current = new RemoteMatchClient(getDefaultApiBase());
@@ -831,11 +841,14 @@ export const App: React.FC = () => {
     return map;
   }, [activePlayers]);
 
+  const onlineMe = remoteSnap?.players.find((p) => p.id === remoteClientRef.current?.userId) ?? null;
+  void onlineMe;
+
   const executeOfflinePlacement = useCallback(
-    (xFp: number, yFp: number) => {
+    (xFp: number, yFp: number, variantId: MagnetVariantId = 'STANDARD') => {
       if (!engine) return;
       const placedMagnetId = engine.world.nextMagnetId;
-      const res = engine.submitPlacement(xFp, yFp);
+      const res = engine.submitPlacement(xFp, yFp, variantId);
       if (!res.ok) {
         const msgMap: Record<string, string> = {
           OUT_OF_ROPE_BOUNDS: 'Must place inside the rope!',
@@ -881,7 +894,28 @@ export const App: React.FC = () => {
       recordMatchProgressRef.current({ won: humanWon, online: false, zeroSnap: false });
     } else {
       setLastSnapKeyframes(null);
-      setStatusBanner(`Clean drop! ${engine.activePlayer.name}'s turn.`);
+      const kfs = resolved.simResult.keyframes;
+      let maxDriftPx = 0;
+      if (kfs.length >= 2) {
+        const first = kfs[0].magnets;
+        const last = kfs[kfs.length - 1].magnets;
+        for (const startM of first) {
+          const endM = last.find((m) => m.id === startM.id);
+          if (!endM) continue;
+          const dx = (endM.xFp - startM.xFp) / 65536;
+          const dy = (endM.yFp - startM.yFp) / 65536;
+          const drift = Math.hypot(dx, dy);
+          if (drift > maxDriftPx) maxDriftPx = drift;
+        }
+      }
+      if (maxDriftPx >= 3.5) {
+        triggerHaptic('LIGHT');
+        setStatusBanner(
+          `CLOSE CALL! Shifted ${maxDriftPx.toFixed(1)}px — ${engine.activePlayer.name}'s turn!`
+        );
+      } else {
+        setStatusBanner(`Clean drop! ${engine.activePlayer.name}'s turn.`);
+      }
     }
     forceUpdate();
   }, [engine, forceUpdate]);
@@ -1031,7 +1065,95 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [inMatchMode, remoteSnap?.phase, remoteSnap?.rejoinDeadlines]);
 
+  // Keep the latest engine / placement callback reachable from the worker
+  // callback without re-subscribing on every render.
+  engineRef.current = engine;
+  executeOfflinePlacementRef.current = executeOfflinePlacement;
+
+  // Dedicated bot worker: HARD search on a crowded board must never freeze the
+  // arena animation. Falls back to the synchronous path if unavailable or errored.
+  const spawnBotWorker = useCallback(() => {
+    if (typeof Worker === 'undefined') return null;
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./workers/botWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+    } catch {
+      return null;
+    }
+
+    worker.onmessage = (event: MessageEvent<BotWorkerResponse>) => {
+      const { id, move } = event.data;
+      if (id !== botRequestSeqRef.current) return;
+      botRequestKeyRef.current = null;
+      if (botRequestTimerRef.current !== null) {
+        window.clearTimeout(botRequestTimerRef.current);
+        botRequestTimerRef.current = null;
+      }
+      const current = engineRef.current;
+      if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
+      if (move) {
+        executeOfflinePlacementRef.current(move.xFp, move.yFp, move.variantId);
+        return;
+      }
+      const fallback = pickAutoDropPoint(current.world, current.world.turnNumber * 37 + 1, 'STANDARD');
+      if (fallback) {
+        executeOfflinePlacementRef.current(fallback.x, fallback.y, 'STANDARD');
+      }
+    };
+
+    worker.onerror = () => {
+      const hadPending = botRequestKeyRef.current !== null;
+      botRequestKeyRef.current = null;
+      botRequestSeqRef.current += 1;
+      if (botRequestTimerRef.current !== null) {
+        window.clearTimeout(botRequestTimerRef.current);
+        botRequestTimerRef.current = null;
+      }
+      if (botWorkerRef.current === worker) botWorkerRef.current = null;
+      worker.terminate();
+      if (!hadPending) return;
+      const current = engineRef.current;
+      if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
+      const fallback = chooseBotPlacement(current.world, current.activePlayer.id, 'MEDIUM');
+      if (fallback) {
+        executeOfflinePlacementRef.current(fallback.xFp, fallback.yFp, fallback.variantId);
+      }
+    };
+
+    botWorkerRef.current = worker;
+    return worker;
+  }, []);
+
+  useEffect(() => {
+    const worker = spawnBotWorker();
+    return () => {
+      if (worker) worker.terminate();
+      if (botWorkerRef.current === worker) botWorkerRef.current = null;
+      if (botRequestTimerRef.current !== null) {
+        window.clearTimeout(botRequestTimerRef.current);
+        botRequestTimerRef.current = null;
+      }
+    };
+  }, [spawnBotWorker]);
+
+  // Reset in-flight bot request tracking whenever a new offline match or rematch starts.
+  useEffect(() => {
+    botRequestKeyRef.current = null;
+    botRequestSeqRef.current += 1;
+    if (botRequestTimerRef.current !== null) {
+      window.clearTimeout(botRequestTimerRef.current);
+      botRequestTimerRef.current = null;
+    }
+  }, [engine]);
+
   // AI bot turn execution
+  const botTurnNumber = engine?.world.turnNumber ?? -1;
+  const botActiveIndex = engine?.activePlayerIndex ?? -1;
+  const botPhase = engine?.phase ?? null;
+  const botAnimating = engine?.isAnimatingTurn ?? false;
+
   useEffect(() => {
     if (
       inMatchMode !== 'OFFLINE' ||
@@ -1050,12 +1172,63 @@ export const App: React.FC = () => {
       if (engine.phase !== 'PLAYING' || engine.isAnimatingTurn || !engine.activePlayer.isBot) {
         return;
       }
+      const key = `${engine.world.turnNumber}:${active.id}:${engine.world.magnets.length}:${botDifficulty}`;
+      if (botRequestKeyRef.current === key) return;
+
+      const worker = botWorkerRef.current ?? spawnBotWorker();
+      if (worker) {
+        botRequestKeyRef.current = key;
+        const id = ++botRequestSeqRef.current;
+        const request: BotWorkerRequest = {
+          id,
+          world: structuredClone(engine.world),
+          botPlayerId: active.id,
+          difficulty: botDifficulty,
+        };
+        try {
+          worker.postMessage(request);
+          // Watchdog: terminate a stalled worker before running a fast fallback so
+          // the browser never runs two heavy HARD searches simultaneously.
+          botRequestTimerRef.current = window.setTimeout(() => {
+            botRequestTimerRef.current = null;
+            if (botRequestKeyRef.current !== key) return;
+            botRequestKeyRef.current = null;
+            botRequestSeqRef.current += 1;
+            if (botWorkerRef.current === worker) botWorkerRef.current = null;
+            worker.terminate();
+            const current = engineRef.current;
+            if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
+            const fallback =
+              chooseBotPlacement(current.world, current.activePlayer.id, 'MEDIUM') ??
+              (() => {
+                const pt = pickAutoDropPoint(current.world, current.world.turnNumber * 37 + 1, 'STANDARD');
+                return pt ? { xFp: pt.x, yFp: pt.y, variantId: 'STANDARD' as const, expectedSnaps: 0 } : null;
+              })();
+            if (fallback) {
+              executeOfflinePlacementRef.current(fallback.xFp, fallback.yFp, fallback.variantId);
+            }
+          }, 5000);
+          return;
+        } catch {
+          botRequestKeyRef.current = null;
+        }
+      }
+
       const move = chooseBotPlacement(engine.world, active.id, botDifficulty);
-      if (move) executeOfflinePlacement(move.xFp, move.yFp);
+      if (move) executeOfflinePlacementRef.current(move.xFp, move.yFp, move.variantId);
     }, 450);
 
     return () => window.clearTimeout(timer);
-  });
+  }, [
+    inMatchMode,
+    engine,
+    botTurnNumber,
+    botActiveIndex,
+    botPhase,
+    botAnimating,
+    botDifficulty,
+    spawnBotWorker,
+  ]);
 
   const toggleMute = () => {
     soundEngine.muted = !muted;
@@ -1258,10 +1431,15 @@ export const App: React.FC = () => {
           activePlayerColor={activePlayer.color}
           activePlayerIndex={engine.activePlayerIndex}
           canInteract={canHumanInteract}
+          selectedVariant="STANDARD"
           players={engine.players}
           playerColors={playerColors}
-          validateCandidate={(xFp, yFp) => engine.validateCandidate(xFp, yFp)}
-          onPlaceMagnet={executeOfflinePlacement}
+          validateCandidate={(xFp, yFp, variantId) =>
+            engine.validateCandidate(xFp, yFp, variantId)
+          }
+          onPlaceMagnet={(xFp, yFp, variantId) =>
+            executeOfflinePlacement(xFp, yFp, variantId)
+          }
           isCoarsePointer={modality.isCoarsePointer}
           drawRopeMode={drawRopeMode && engine.world.magnets.length === 0}
           onRopeDrawn={(pointsFp) => {
@@ -1289,7 +1467,7 @@ export const App: React.FC = () => {
             }}
             style={{
               position: 'absolute',
-              bottom: 'max(46px, env(safe-area-inset-bottom, 46px))',
+              bottom: 'max(96px, env(safe-area-inset-bottom, 96px))',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 22,
@@ -1462,19 +1640,21 @@ export const App: React.FC = () => {
           activePlayerColor={activeOnlinePlayer?.color ?? '#c89b54'}
           activePlayerIndex={activeIdx}
           canInteract={Boolean(isMyTurn && !turnPaused)}
+          selectedVariant="STANDARD"
           opponentDrag={remoteDrag}
           players={remoteSnap.players}
           playerColors={playerColors}
-          validateCandidate={(xFp, yFp) =>
-            validatePlacement(remoteSnap.worldState, { x: xFp, y: yFp })
+          validateCandidate={(xFp, yFp, variantId) =>
+            validatePlacement(remoteSnap.worldState, { x: xFp, y: yFp }, variantId)
           }
-          onPlaceMagnet={(xFp, yFp) => {
+          onPlaceMagnet={(xFp, yFp, variantId) => {
             setStatusBanner('Placing magnet — syncing...');
             remoteClientRef.current?.sendPlaceMagnet(
               remoteSnap.currentTurn,
               xFp,
               yFp,
-              computeSyncStateHash(remoteSnap.worldState)
+              computeSyncStateHash(remoteSnap.worldState),
+              variantId
             );
           }}
           onDragPreview={(xFp, yFp, active) =>

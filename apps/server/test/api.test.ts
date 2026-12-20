@@ -194,4 +194,82 @@ describe('MRG Control Plane REST API', () => {
     expect(decoyPuzzle.headers['x-shadow-decoy']).toBe('1');
     expect(decoyPuzzle.json().puzzleId).toBe('decoy-000');
   }, 15_000);
+
+  it('returns lastEmote instead of 204 when only the emote changed', async () => {
+    const store = new InMemoryStore();
+    const secret = 'test-secret-123';
+    const app = await buildApp({
+      store,
+      jwtSecret: secret,
+      publicWsUrl: 'ws://localhost:3001/ws',
+    });
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const hostToken = signJwt<AuthTokenClaims>(
+      { sub: 'emote-host', username: 'Host', provider: 'GOOGLE', exp },
+      secret
+    );
+    const guestToken = signJwt<AuthTokenClaims>(
+      { sub: 'emote-guest', username: 'Guest', provider: 'GOOGLE', exp },
+      secret
+    );
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/rooms',
+      headers: { authorization: `Bearer ${hostToken}` },
+      payload: { ropeSize: 'SMALL', surface: 'ICE', magnetsPerPlayer: 8 },
+    });
+    expect(created.statusCode).toBe(200);
+    const room = created.json();
+
+    const joined = await app.inject({
+      method: 'GET',
+      url: `/v1/rooms/${room.roomCode}`,
+      headers: { authorization: `Bearer ${guestToken}` },
+    });
+    expect(joined.statusCode).toBe(200);
+    const roomToken = joined.json().roomToken as string;
+
+    const baseline = await app.inject({
+      method: 'GET',
+      url: `/v1/rooms/id/${room.roomId}/state`,
+      headers: { 'x-room-token': roomToken },
+    });
+    expect(baseline.statusCode).toBe(200);
+    const snap = baseline.json().snapshot;
+    const readyMask = snap.players.map((p: any) => (p.ready ? '1' : '0')).join('');
+    const staleQuery =
+      `sincePhase=${encodeURIComponent(snap.phase)}` +
+      `&sinceTurn=${snap.currentTurn}` +
+      `&sincePlayers=${snap.players.length}` +
+      `&sinceReady=${readyMask}` +
+      '&sinceEmote=stale-key';
+
+    const emoteRes = await app.inject({
+      method: 'POST',
+      url: `/v1/rooms/id/${room.roomId}/emote`,
+      headers: { 'x-room-token': roomToken },
+      payload: { emoteId: 'wave' },
+    });
+    expect(emoteRes.statusCode).toBe(200);
+
+    const delivered = await app.inject({
+      method: 'GET',
+      url: `/v1/rooms/id/${room.roomId}/state?${staleQuery}`,
+      headers: { 'x-room-token': roomToken },
+    });
+    expect(delivered.statusCode).toBe(200);
+    expect(delivered.json().lastEmote.emoteId).toBe('wave');
+
+    const settledQuery = staleQuery.replace(
+      'sinceEmote=stale-key',
+      `sinceEmote=${encodeURIComponent(String(delivered.json().lastEmote.id))}`
+    );
+    const settled = await app.inject({
+      method: 'GET',
+      url: `/v1/rooms/id/${room.roomId}/state?${settledQuery}`,
+      headers: { 'x-room-token': roomToken },
+    });
+    expect(settled.statusCode).toBe(204);
+  }, 15_000);
 });

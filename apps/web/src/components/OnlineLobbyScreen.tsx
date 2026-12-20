@@ -126,7 +126,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
             Rope Size
           </div>
           <div className="pill-group">
-            {(['SMALL', 'MEDIUM', 'LARGE'] as RopeSize[]).map((sz) => (
+            {(['SMALL', 'MEDIUM', 'LARGE', 'XLARGE'] as RopeSize[]).map((sz) => (
               <button
                 key={sz}
                 className={`pill ${ropeSize === sz ? 'active' : ''}`}

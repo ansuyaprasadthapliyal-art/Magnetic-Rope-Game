@@ -8,7 +8,9 @@ import {
   type MagnetVariantId,
 } from '@mrg/physics';
 import {
+  canUseVariant,
   computeSyncStateHash,
+  consumeVariant,
   enforceStartDeadline,
   type MatchOverPayload,
   type RoomSnapshotPayload,
@@ -20,7 +22,7 @@ import { verifyJwt, type RoomTokenClaims } from './jwt.js';
 const FALLBACK_JWT_SECRET = 'dev-change-this-secret-in-production';
 const FALLBACK_WS_ORIGIN = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
 const DRAG_MIN_INTERVAL_MS = 40;
-const EMOTE_MIN_INTERVAL_MS = 800;
+const EMOTE_MIN_INTERVAL_MS = 300;
 const ROOM_CACHE_MS = 5000;
 const MAX_RESUME_FRAMES = 80;
 const ROOM_SIM_KEY_PREFIX = 'room:sim:';
@@ -419,6 +421,7 @@ export class MatchDO extends DurableObject<Env> {
     this.roomId = turnAlarm.roomId;
 
     const deps = getRuntimeDeps(this.env, await this.getOrigin());
+    let autoPlayerId: string | null = null;
     let autoOutcome: {
       room: RoomSnapshotPayload;
       simulation: TurnSimulationPayload | null;
@@ -435,6 +438,7 @@ export class MatchDO extends DurableObject<Env> {
     ) {
       const curIdx = Math.max(0, room.players.findIndex((p) => p.id === room.activePlayerId));
       const activePlayer = room.players[curIdx];
+      autoPlayerId = activePlayer?.id ?? room.activePlayerId ?? null;
       const seed = (room.currentTurn + 1) * 2654435761 + room.worldState.magnets.length * 1013904223;
       const autoPoint = activePlayer
         ? pickAutoDropPoint(room.worldState, seed, 'STANDARD')
@@ -514,6 +518,16 @@ export class MatchDO extends DurableObject<Env> {
       };
       this.cachedRoom = outcome.room;
       this.roomLoadedAt = Date.now();
+      await deps.store.del(roomDragKey(turnAlarm.roomId)).catch(() => {});
+      if (autoPlayerId) {
+        const clearSeq = await this.nextSeq();
+        this.broadcast(
+          'DRAG_PREVIEW',
+          { playerId: autoPlayerId, xFp: 0, yFp: 0, active: false, turn: turnAlarm.turn },
+          undefined,
+          clearSeq
+        );
+      }
       const seq = await this.nextSeq();
       this.broadcast(
         'MATCH_UPDATE',
@@ -997,6 +1011,10 @@ export class MatchDO extends DurableObject<Env> {
         return { error: 'PLAYER_NOT_IN_ROOM' as const, status: 403 as const };
       }
       const activePlayer = room.players[activeIdx];
+      if (!canUseVariant(activePlayer, variantId)) {
+        return { error: 'VARIANT_UNAVAILABLE' as const, status: 400 as const };
+      }
+      consumeVariant(activePlayer, variantId);
       activePlayer.remainingMagnets -= 1;
 
       const simResult = placeMagnetAndSimulate(
@@ -1093,6 +1111,14 @@ export class MatchDO extends DurableObject<Env> {
 
     this.cachedRoom = outcome.room;
     this.roomLoadedAt = Date.now();
+    await deps.store.del(roomDragKey(roomId)).catch(() => {});
+    const clearSeq = await this.nextSeq();
+    this.broadcast(
+      'DRAG_PREVIEW',
+      { playerId: session.userId, xFp: 0, yFp: 0, active: false, turn },
+      undefined,
+      clearSeq
+    );
     const seq = await this.nextSeq();
     this.broadcast(
       'MATCH_UPDATE',
@@ -1123,18 +1149,37 @@ export class MatchDO extends DurableObject<Env> {
     const seq = await this.nextSeq();
     ws.serializeAttachment(session);
 
+    const payload = {
+      id: crypto.randomUUID(),
+      playerId: session.userId,
+      emoteId: typeof msg.payload?.emoteId === 'string' ? msg.payload.emoteId : '👍',
+      ts: now,
+    };
+
     this.broadcast(
       'EMOTE',
       {
-        id: crypto.randomUUID(),
-        playerId: session.userId,
-        emoteId: typeof msg.payload?.emoteId === 'string' ? msg.payload.emoteId : '👍',
+        ...payload,
         seq,
         serverTs: now,
       },
       ws,
       seq
     );
+
+    // Persist the same emote for REST pollers (clients without an open relay)
+    // so both transports see one emote with one id.
+    const roomId = this.roomId;
+    if (roomId) {
+      try {
+        const deps = getRuntimeDeps(this.env, await this.getOrigin());
+        this.ctx.waitUntil(
+          deps.store.set(roomEmoteKey(roomId), JSON.stringify(payload), 30)
+        );
+      } catch {
+        // Best-effort; the relay broadcast already delivered to live sockets.
+      }
+    }
   }
 
   private send(ws: WebSocket, type: string, payload: unknown, seq?: number): void {

@@ -87,13 +87,12 @@ export function detectAndBindSnaps(
     }
   }
 
-  // Multi-iteration rigid-body separation so 3+ magnet clusters rest flush without overlap
+  // Multi-iteration rigid-body separation so magnets never overlap regardless of polarity
   for (let iter = 0; iter < 3; iter++) {
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         const a = magnets[i];
         const b = magnets[j];
-        if (a.polarity !== b.polarity) continue;
         const dx = b.pos.x - a.pos.x;
         const dy = b.pos.y - a.pos.y;
         const distSq = fpMul(dx, dx) + fpMul(dy, dy);

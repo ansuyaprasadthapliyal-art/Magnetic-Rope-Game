@@ -1,4 +1,5 @@
 import { MAGNET_SKINS, type MagnetSkinId } from '../engine/magnetSkins';
+import type { MagnetVariantId } from '@mrg/physics';
 
 export type HematiteShape = 'TRIANGLE' | 'STAR' | 'HEART' | 'PEBBLE';
 
@@ -28,6 +29,12 @@ export function getActiveMagnetSkin(): MagnetSkinId {
 }
 
 const SHAPES: HematiteShape[] = ['TRIANGLE', 'STAR', 'HEART', 'PEBBLE'];
+
+const VARIANT_RING_COLORS: Partial<Record<MagnetVariantId, string>> = {
+  HEAVY_PULL: '#fb923c',
+  REPULSOR: '#38bdf8',
+  MINI_LOW_PULL: '#a3e635',
+};
 
 export function getShapeForMagnet(id: number): HematiteShape {
   return SHAPES[Math.abs(id) % SHAPES.length];
@@ -88,6 +95,10 @@ export interface DrawMagnetOptions {
   zHeight?: number;
   rotation?: number;
   playerColor: string;
+  /** Overrides the globally equipped skin for this stone. */
+  skinId?: MagnetSkinId;
+  /** Special magnet type, drawn with a distinct dashed ring. */
+  variantId?: MagnetVariantId;
   isClustered?: boolean;
   alpha?: number;
 }
@@ -108,6 +119,8 @@ export function drawHematiteMagnet(
     zHeight = 0,
     rotation = 0,
     playerColor,
+    skinId,
+    variantId,
     isClustered = false,
     alpha = 1,
   } = opts;
@@ -132,7 +145,7 @@ export function drawHematiteMagnet(
 
   // 2. Render Equipped Magnet Sprite (with procedural fallback while loading)
   const bodyY = y - zHeight;
-  const sprite = getSkinSprite(activeSkinId);
+  const sprite = getSkinSprite(skinId ?? activeSkinId);
   if (sprite) {
     ctx.save();
     ctx.translate(x, bodyY);
@@ -149,6 +162,15 @@ export function drawHematiteMagnet(
     ctx.globalAlpha = alpha;
     const size = radius * 2.38;
     ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+    if (variantId && variantId !== 'STANDARD') {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.3, 0, Math.PI * 2);
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = VARIANT_RING_COLORS[variantId] ?? playerColor;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
     ctx.restore();
     return;
@@ -207,57 +229,79 @@ export function drawHematiteMagnet(
   ctx.restore();
 }
 
-export const RESERVE_ANCHORS = [
-  { x: -248, y: -232 },
-  { x: 248, y: 224 },
-  { x: 248, y: -232 },
-  { x: -248, y: 224 },
-  { x: -108, y: -246 },
-  { x: 108, y: 246 },
-];
+/** World-space reserve anchors from the latest arena layout (set every frame). */
+let latestReserveAnchorsWorld: Array<{ x: number; y: number }> = [];
 
+export function setReserveAnchorsWorld(anchors: Array<{ x: number; y: number }>): void {
+  latestReserveAnchorsWorld = anchors;
+}
+
+/**
+ * Target of the snap fly-back animation. The y value is returned pre-scaled
+ * because `JuiceAnimator` draws inside the un-foreshortened world transform.
+ */
 export function getReserveAnchorForPlayer(
   playerIndex: number,
   yScale: number
 ): { x: number; y: number } {
-  const a = RESERVE_ANCHORS[playerIndex % RESERVE_ANCHORS.length];
-  return { x: a.x, y: a.y * yScale };
+  const anchor = latestReserveAnchorsWorld[playerIndex];
+  if (!anchor) {
+    // No arena rendered yet: fall back to a harmless point near the board.
+    return { x: 0, y: 0 };
+  }
+  return { x: anchor.x, y: anchor.y * yScale };
 }
 
 /**
- * Renders neat physical stacked reserve magnet towers outside the rope
- * with Mockup-2 warm wood plaques ("YOUR RESERVE: 6 LEFT").
+ * Renders reserve magnet towers in screen space (CSS px) at the corners of the
+ * play area, with warm wood plaques ("YOUR RESERVE: 6 LEFT"). Fixed pixel sizes
+ * keep them readable on every device instead of shrinking with the arena.
  */
 export function drawReserveStacks(
   ctx: CanvasRenderingContext2D,
-  players: Array<{ id: string; name: string; color: string; remainingMagnets: number }>,
+  players: Array<{
+    id: string;
+    name: string;
+    color: string;
+    remainingMagnets: number;
+    skinId?: MagnetSkinId;
+  }>,
   activePlayerIndex: number,
-  yScale: number
+  anchorsScreen: Array<{ x: number; y: number }>
 ): void {
+  const compact = players.length > 2;
+  const stoneRadius = compact ? 6.5 : 9.5;
+  // Show the whole reserve (up to the 18-magnet room cap) instead of silently
+  // capping a 10-magnet reserve at 6 stones.
+  const maxStones = compact ? 12 : 18;
+  const rowCount = compact ? 4 : 6;
+  const columnGap = compact ? 14 : 22;
+  const plaqueW = compact ? 84 : 104;
+  const plaqueH = compact ? 22 : 30;
+
   players.forEach((p, idx) => {
-    const anchor = getReserveAnchorForPlayer(idx, yScale);
+    const anchor = anchorsScreen[idx];
+    if (!anchor) return;
     const isActive = idx === activePlayerIndex;
 
-    const visibleCount = Math.min(p.remainingMagnets, 12);
+    const visibleCount = Math.min(p.remainingMagnets, maxStones);
     for (let s = 0; s < visibleCount; s++) {
-      const col = Math.floor(s / 6);
-      const row = s % 6;
-      const sx = anchor.x + col * 22 - (visibleCount > 6 ? 11 : 0);
+      const col = Math.floor(s / rowCount);
+      const row = s % rowCount;
+      const sx = anchor.x + col * columnGap - (visibleCount > rowCount ? columnGap / 2 : 0);
       drawHematiteMagnet(ctx, {
         x: sx,
         y: anchor.y,
-        radius: 9.5,
+        radius: stoneRadius,
         shape: SHAPES[(idx + row) % SHAPES.length],
-        zHeight: row * 3.4,
+        zHeight: row * (compact ? 2.4 : 3.4),
         playerColor: p.color,
+        skinId: p.skinId,
       });
     }
 
-    // Warm translucent wood plaque beside/below reserve stack (Mockup 2)
+    const plaqueY = anchor.y + (compact ? 10 : 14);
     ctx.save();
-    const plaqueW = 104;
-    const plaqueH = 30;
-    const plaqueY = anchor.y + 18;
     ctx.fillStyle = isActive ? 'rgba(66, 44, 24, 0.88)' : 'rgba(38, 25, 14, 0.78)';
     ctx.strokeStyle = isActive ? '#ecc283' : 'rgba(216, 174, 114, 0.35)';
     ctx.lineWidth = isActive ? 1.6 : 1;
@@ -267,15 +311,18 @@ export function drawReserveStacks(
     ctx.stroke();
 
     ctx.fillStyle = '#d9c2a3';
-    ctx.font = '700 8.5px Inter, sans-serif';
+    ctx.font = compact ? '700 7px Inter, sans-serif' : '700 8.5px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = idx === 0 && players.length === 2 ? 'YOUR RESERVE:' : `${p.name.toUpperCase().slice(0, 10)}:`;
-    ctx.fillText(label, anchor.x, plaqueY + 10);
+    const label =
+      idx === 0 && players.length === 2
+        ? 'YOUR RESERVE:'
+        : `${p.name.toUpperCase().slice(0, compact ? 8 : 10)}:`;
+    ctx.fillText(label, anchor.x, plaqueY + (compact ? 7 : 10));
 
     ctx.fillStyle = '#fff5e4';
-    ctx.font = '800 10.5px Inter, sans-serif';
-    ctx.fillText(`${p.remainingMagnets} LEFT`, anchor.x, plaqueY + 22);
+    ctx.font = compact ? '800 8.5px Inter, sans-serif' : '800 10.5px Inter, sans-serif';
+    ctx.fillText(`${p.remainingMagnets} LEFT`, anchor.x, plaqueY + (compact ? 16 : 22));
     ctx.restore();
   });
 }

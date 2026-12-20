@@ -42,20 +42,20 @@ export const MAGNET_PROFILES: Record<MagnetVariantId, MagnetProfile> = {
 export const SURFACE_PROFILES: Record<SurfaceTheme, SurfaceProfile> = {
   FELT: {
     id: 'FELT',
-    viscousDampingFp: toFp(4.2),
-    staticFrictionThresholdFp: toFp(165),
-    stopVelocityThresholdFp: toFp(8),
+    viscousDampingFp: toFp(3.8),
+    staticFrictionThresholdFp: toFp(120),
+    stopVelocityThresholdFp: toFp(7),
   },
   WOOD: {
     id: 'WOOD',
-    viscousDampingFp: toFp(2.5),
-    staticFrictionThresholdFp: toFp(95),
-    stopVelocityThresholdFp: toFp(6),
+    viscousDampingFp: toFp(2.3),
+    staticFrictionThresholdFp: toFp(70),
+    stopVelocityThresholdFp: toFp(5),
   },
   ICE: {
     id: 'ICE',
-    viscousDampingFp: toFp(0.85),
-    staticFrictionThresholdFp: toFp(32),
+    viscousDampingFp: toFp(0.8),
+    staticFrictionThresholdFp: toFp(24),
     stopVelocityThresholdFp: toFp(3),
   },
 };
@@ -91,6 +91,13 @@ export const ROPE_PRESETS: Record<RopeSize, RopePreset> = {
     ropeRadiusFp: toFp(6),
     shapeStiffnessFp: toFp(0.045),
   },
+  XLARGE: {
+    nodeCount: 92,
+    radiusXFp: toFp(330),
+    radiusYFp: toFp(330),
+    ropeRadiusFp: toFp(6),
+    shapeStiffnessFp: toFp(0.04),
+  },
   FIGURE8: {
     nodeCount: 72,
     radiusXFp: toFp(240),
@@ -108,8 +115,8 @@ export function createDefaultWorldConfig(
   return {
     ropeSize,
     surface,
-    magneticConstantFp: toFp(4200000),
-    snapGapFp: toFp(2.5),
-    maxInfluenceRadiusFp: toFp(80),
+    magneticConstantFp: toFp(12000000),
+    snapGapFp: toFp(3.0),
+    maxInfluenceRadiusFp: toFp(132),
   };
 }

@@ -13,6 +13,9 @@ import {
   PLAYER_COLORS,
   applyStartReady,
   beginMatchStart,
+  canUseVariant,
+  consumeVariant,
+  parseMagnetVariantId,
   type DragPreviewPayload,
   type MatchOverPayload,
   type PlaceMagnetPayload,
@@ -320,7 +323,7 @@ export function attachRoomWebSocketServer(
           if (room.activePlayerId !== userId) return { error: 'NOT_YOUR_TURN' as const };
           if (payload.turn !== room.currentTurn) return { error: 'STALE_TURN' as const };
 
-          const variant = payload.variantId ?? 'STANDARD';
+          const variant = parseMagnetVariantId(payload.variantId);
           const check = validatePlacement(
             room.worldState,
             { x: payload.xFp, y: payload.yFp },
@@ -332,6 +335,11 @@ export function attachRoomWebSocketServer(
 
           const activeIdx = room.players.findIndex((p) => p.id === userId);
           const activePlayer = room.players[activeIdx];
+          if (!activePlayer) return { error: 'PLAYER_NOT_IN_ROOM' as const };
+          if (!canUseVariant(activePlayer, variant)) {
+            return { error: 'VARIANT_UNAVAILABLE' as const };
+          }
+          consumeVariant(activePlayer, variant);
           activePlayer.remainingMagnets -= 1;
 
           const simResult = placeMagnetAndSimulate(
@@ -438,7 +446,12 @@ export function attachRoomWebSocketServer(
           JSON.stringify({
             type: 'EMOTE',
             ts: Date.now(),
-            payload: { playerId: userId, emoteId: emoteId.slice(0, 16) },
+            payload: {
+              id: randomUUID(),
+              playerId: userId,
+              emoteId: emoteId.slice(0, 16),
+              ts: Date.now(),
+            },
           })
         );
         return;

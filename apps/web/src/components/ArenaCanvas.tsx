@@ -4,6 +4,7 @@ import {
   evaluateMagneticTensionAt,
   fromFp,
   toFp,
+  type MagnetVariantId,
   type SurfaceTheme,
   type WorldState,
 } from '@mrg/physics';
@@ -15,12 +16,59 @@ import {
   drawHematiteMagnet,
   drawReserveStacks,
   getShapeForMagnet,
+  setReserveAnchorsWorld,
 } from '../renderer/HematitePieceRenderer';
+import { computeArenaLayout, describeArenaLayout, isArenaDebugEnabled, type ArenaLayout } from '../renderer/arenaLayout';
+import { resolvePlayerSkin } from '../engine/playerSkins';
 import type { JuiceAnimator } from '../renderer/JuiceAnimator';
 
 export const TABLE_Y_SCALE = 0.88;
-const WORLD_EXTENT = 320;
 const TOUCH_THUMB_OFFSET_WORLD = 64;
+const TOUCH_THUMB_OFFSET_MAX_PX = 56;
+
+function drawArenaDebugOverlay(
+  ctx: CanvasRenderingContext2D,
+  layout: ArenaLayout,
+  width: number,
+  height: number
+): void {
+  const info = describeArenaLayout(layout, width, height);
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = 'rgba(0, 200, 255, 0.85)';
+  ctx.strokeRect(info.playArea.x + 0.5, info.playArea.y + 0.5, info.playArea.width - 1, info.playArea.height - 1);
+  ctx.strokeStyle = 'rgba(255, 82, 82, 0.9)';
+  ctx.strokeRect(
+    info.rope.left,
+    info.rope.top,
+    info.rope.right - info.rope.left,
+    info.rope.bottom - info.rope.top
+  );
+  ctx.setLineDash([]);
+  info.reserveAnchors.forEach((a, i) => {
+    ctx.beginPath();
+    ctx.moveTo(a.x - 7, a.y);
+    ctx.lineTo(a.x + 7, a.y);
+    ctx.moveTo(a.x, a.y - 7);
+    ctx.lineTo(a.x, a.y + 7);
+    ctx.strokeStyle = 'rgba(255, 214, 0, 0.9)';
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.font = '700 9px Inter, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(i + 1), a.x + 9, a.y - 6);
+  });
+  const label = `${Math.round(width)}x${Math.round(height)}  x:${(info.coverageX * 100).toFixed(0)}% y:${(info.coverageY * 100).toFixed(0)}%  scale ${info.scale.toFixed(3)}`;
+  ctx.font = '700 11px Inter, sans-serif';
+  const textW = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(8, 18, 24, 0.82)';
+  ctx.fillRect(info.playArea.x + 4, info.playArea.y + 4, textW + 12, 20);
+  ctx.fillStyle = '#b8f3ff';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, info.playArea.x + 10, info.playArea.y + 18);
+  ctx.restore();
+}
 
 interface ArenaCanvasProps {
   world: WorldState;
@@ -30,16 +78,24 @@ interface ArenaCanvasProps {
   activePlayerColor: string;
   activePlayerIndex: number;
   canInteract: boolean;
+  selectedVariant?: MagnetVariantId;
   opponentDrag?: {
     playerId: string;
     xFp: number;
     yFp: number;
     active: boolean;
+    variantId?: MagnetVariantId;
   } | null;
-  players: Array<{ id: string; name: string; color: string; remainingMagnets: number }>;
+  players: Array<{
+    id: string;
+    name: string;
+    color: string;
+    remainingMagnets: number;
+    skinId?: string | null;
+  }>;
   playerColors: Record<string, string>;
-  validateCandidate: (xFp: number, yFp: number) => { valid: boolean; reason?: string };
-  onPlaceMagnet: (xFp: number, yFp: number) => void;
+  validateCandidate: (xFp: number, yFp: number, variantId: MagnetVariantId) => { valid: boolean; reason?: string };
+  onPlaceMagnet: (xFp: number, yFp: number, variantId: MagnetVariantId) => void;
   onDragPreview?: (xFp: number, yFp: number, active: boolean) => void;
   isCoarsePointer?: boolean;
   drawRopeMode?: boolean;
@@ -66,7 +122,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     zLift: 0,
   });
 
-  const pendingDropRef = useRef<{ x: number; y: number; expiresAt: number } | null>(null);
+  const pendingDropRef = useRef<{
+    x: number;
+    y: number;
+    expiresAt: number;
+    variantId: MagnetVariantId;
+  } | null>(null);
   const opponentGhostRef = useRef<{
     x: number;
     y: number;
@@ -77,17 +138,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
   const drawPathRef = useRef<Array<{ x: number; y: number }>>([]);
   const isDrawingRopeRef = useRef(false);
 
-  const computeWorldExtent = (rect: DOMRect, world: WorldState): number => {
-    if (rect.width < 700) return WORLD_EXTENT;
-    let maxCoord = 180;
-    for (const n of world.rope.nodes) {
-      const ax = Math.abs(fromFp(n.pos.x));
-      const ay = Math.abs(fromFp(n.pos.y));
-      if (ax > maxCoord) maxCoord = ax;
-      if (ay > maxCoord) maxCoord = ay;
-    }
-    return Math.min(WORLD_EXTENT, Math.max(225, maxCoord + 46));
-  };
   const snapFlashRef = useRef<{ x: number; y: number; alpha: number }[]>([]);
   const shakeRef = useRef(0);
   const wasPlayingRef = useRef(false);
@@ -111,6 +161,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         activePlayerColor,
         activePlayerIndex,
         canInteract,
+        selectedVariant,
         opponentDrag,
         players,
         playerColors,
@@ -120,9 +171,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         onCollectionComplete,
       } = propsRef.current;
 
+      const activeVariant: MagnetVariantId = selectedVariant ?? 'STANDARD';
+      const activeVariantProfile = MAGNET_PROFILES[activeVariant];
+
+      const playerSkins = players.map((p, idx) => resolvePlayerSkin(p, idx));
+      const skinByPlayerId = new Map(players.map((p, idx) => [p.id, playerSkins[idx]]));
+
       const rect = canvas.getBoundingClientRect();
       const rawDpr = window.devicePixelRatio || 1;
-      const dpr = propsRef.current.isCoarsePointer ? Math.min(rawDpr, 2.0) : rawDpr;
+      // Cap the backing store: uncapped retina/4K buffers cost fill rate for
+      // no visible gain at this art style.
+      const dpr = Math.min(rawDpr, 2);
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -136,17 +195,33 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         return;
       }
 
-      const size = Math.min(rect.width, rect.height);
-      const extent = computeWorldExtent(rect, world);
-      const scale = size / (extent * 2);
-      const cx = rect.width / 2;
-      const cy = rect.height / 2;
+      const layout = computeArenaLayout({
+        width: rect.width,
+        height: rect.height,
+        world,
+        playerCount: players.length,
+        yScale: TABLE_Y_SCALE,
+      });
+      setReserveAnchorsWorld(layout.reserveAnchorsWorld);
+      if (isArenaDebugEnabled()) {
+        (window as unknown as { __mrgArenaDebug?: unknown }).__mrgArenaDebug =
+          describeArenaLayout(layout, rect.width, rect.height);
+      }
 
       ctx.save();
       ctx.scale(dpr, dpr);
 
       // 1. Sunlit Wood / Felt / Ice Tabletop Surface
       woodTableRenderer.draw(ctx, rect.width, rect.height, surface);
+
+      // 1b. Reserve towers/plaques in screen space so they stay readable and
+      // never squeeze (or get clipped by) the rope arena.
+      drawReserveStacks(
+        ctx,
+        players.map((p, idx) => ({ ...p, skinId: playerSkins[idx] })),
+        activePlayerIndex,
+        layout.reserveAnchorsScreen
+      );
 
       // Subtle camera micro-shake on snap impacts
       let shakeX = 0;
@@ -159,8 +234,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         shakeRef.current = 0;
       }
 
-      ctx.translate(cx + shakeX, cy + shakeY);
-      ctx.scale(scale, scale);
+      ctx.save();
+      ctx.translate(
+        layout.screenCenter.x + shakeX - layout.worldCenter.x * layout.scale,
+        layout.screenCenter.y + shakeY - layout.worldCenter.y * layout.scale * TABLE_Y_SCALE
+      );
+      ctx.scale(layout.scale, layout.scale);
 
       // 2. Sample interpolated physics frame or settled world
       let frame: InterpolatedFrame | null = null;
@@ -205,6 +284,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
               y: m.y,
               radius: orig ? fromFp(orig.radiusFp) : 14,
               color: orig ? (playerColors[orig.ownerId] ?? '#c89b54') : activePlayerColor,
+              ownerId: orig?.ownerId ?? '',
+              variantId: orig?.variantId ?? 'STANDARD',
               clusterId: m.clusterId,
             };
           })
@@ -214,13 +295,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
             y: fromFp(m.pos.y),
             radius: fromFp(m.radiusFp),
             color: playerColors[m.ownerId] ?? '#c89b54',
+            ownerId: m.ownerId,
+            variantId: m.variantId,
             clusterId: m.clusterId,
           }));
 
-      // 3. Draw Player Profile Plaques & Stacked Reserve Towers Outside Rope
-      drawReserveStacks(ctx, players, activePlayerIndex, TABLE_Y_SCALE);
-
-      // 4. Draw Knotted Burnt-Orange Braided Rope
+      // 3. Draw Knotted Burnt-Orange Braided Rope
       drawBraidedRope(ctx, ropePts, TABLE_Y_SCALE);
 
       // 5. Drag-and-Aim tension check for micro-tremors
@@ -244,7 +324,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       if (isDragging) {
         const xFp = toFp(dragX);
         const yFp = toFp(dragY);
-        dragValid = validateCandidate(xFp, yFp).valid;
+        dragValid = validateCandidate(xFp, yFp, activeVariant).valid;
         if (dragValid) {
           const tension = evaluateMagneticTensionAt(world, { x: xFp, y: yFp });
           dragTensionRatio = Math.min(1, fromFp(tension.netForceMagFp) / 550);
@@ -286,6 +366,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           zHeight: dropZ,
           rotation: wobbleRot,
           playerColor: m.color,
+          skinId: skinByPlayerId.get(m.ownerId),
+          variantId: m.variantId,
           isClustered: m.clusterId !== -1,
         });
       }
@@ -309,7 +391,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       const ghost = opponentGhostRef.current;
       if (ghost && ghost.alpha > 0) {
         const ghostColor = playerColors[ghost.playerId] ?? '#c89b54';
-        const ghostRadius = fromFp(MAGNET_PROFILES.STANDARD.radiusFp);
+        const ghostVariant = opponentDrag?.variantId ?? 'STANDARD';
+        const ghostRadius = fromFp(MAGNET_PROFILES[ghostVariant].radiusFp);
         ctx.save();
         ctx.globalAlpha = ghost.alpha * 0.9;
         ctx.beginPath();
@@ -327,6 +410,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           stoneIndex: world.nextMagnetId + 1,
           zHeight: 14,
           playerColor: ghostColor,
+          skinId: skinByPlayerId.get(ghost.playerId),
+          variantId: ghostVariant,
           alpha: ghost.alpha * 0.5,
         });
         ctx.restore();
@@ -379,9 +464,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         pendingDropRef.current = null;
       }
 
-      // Draw pending optimistic drop so magnet stays visibly fixed on release
-      if (pendingDropRef.current && !isDragging) {
-        const pendingRadius = fromFp(MAGNET_PROFILES.STANDARD.radiusFp);
+      // Draw pending optimistic drop so magnet stays visibly fixed on release.
+      // Only while this player can still act: never paint it on the opponent's turn.
+      if (pendingDropRef.current && !isDragging && canInteract) {
+        const pendingVariant = pendingDropRef.current.variantId;
+        const pendingRadius = fromFp(MAGNET_PROFILES[pendingVariant].radiusFp);
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.012);
         ctx.save();
         ctx.beginPath();
@@ -405,6 +492,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           stoneIndex: world.nextMagnetId,
           zHeight: 0,
           playerColor: propsRef.current.activePlayerColor,
+          skinId: playerSkins[activePlayerIndex],
+          variantId: pendingVariant,
           isClustered: false,
         });
       }
@@ -412,7 +501,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       // 8. Drag-and-Aim Elevated Magnet + Target Reticle
       if (isDragging) {
         const dropScreenY = dragY * TABLE_Y_SCALE;
-        const radius = fromFp(MAGNET_PROFILES.STANDARD.radiusFp);
+        const radius = fromFp(activeVariantProfile.radiusFp);
 
         ctx.save();
         ctx.translate(dragX, dropScreenY);
@@ -450,6 +539,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           stoneIndex: world.nextMagnetId,
           zHeight: pointerWorldRef.current.zLift,
           playerColor: activePlayerColor,
+          skinId: playerSkins[activePlayerIndex],
+          variantId: activeVariant,
           alpha: dragValid ? 0.96 : 0.65,
         });
       }
@@ -486,6 +577,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       }
 
       ctx.restore();
+      if (isArenaDebugEnabled()) {
+        drawArenaDebugOverlay(ctx, layout, rect.width, rect.height);
+      }
+      ctx.restore();
       rafId = requestAnimationFrame(render);
     };
 
@@ -497,14 +592,34 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const size = Math.min(rect.width, rect.height);
-    const extent = computeWorldExtent(rect, propsRef.current.world);
-    const scale = size / (extent * 2);
+    const layout = computeArenaLayout({
+      width: rect.width,
+      height: rect.height,
+      world: propsRef.current.world,
+      playerCount: propsRef.current.players.length,
+      yScale: TABLE_Y_SCALE,
+    });
+    const point = layout.screenToWorld({
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    });
     const isTouch = e.pointerType === 'touch' && !propsRef.current.drawRopeMode;
-    const x = (e.clientX - rect.left - rect.width / 2) / scale;
-    const rawY = (e.clientY - rect.top - rect.height / 2) / scale / TABLE_Y_SCALE;
-    const y = isTouch ? rawY - TOUCH_THUMB_OFFSET_WORLD : rawY;
-    return { x, y };
+    if (!isTouch) return point;
+
+    // Thumb offset: keep it roughly constant in CSS pixels instead of growing
+    // with the arena, and never let it push the aim reticle outside the view.
+    const offsetWorld = Math.min(
+      TOUCH_THUMB_OFFSET_WORLD,
+      TOUCH_THUMB_OFFSET_MAX_PX / (layout.scale * TABLE_Y_SCALE)
+    );
+    const minX = layout.worldCenter.x - layout.halfExtentX;
+    const maxX = layout.worldCenter.x + layout.halfExtentX;
+    const minY = layout.worldCenter.y - layout.halfExtentY;
+    const maxY = layout.worldCenter.y + layout.halfExtentY;
+    return {
+      x: Math.min(maxX, Math.max(minX, point.x)),
+      y: Math.min(maxY, Math.max(minY, point.y - offsetWorld)),
+    };
   };
 
   const cancelPointerAim = () => {
@@ -595,14 +710,20 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     if (e.button === 2 || !pointerWorldRef.current.active) return;
     const pt = toWorldCoords(e);
     cancelPointerAim();
-    const { canInteract, interpolator, juiceAnimator, validateCandidate, onPlaceMagnet } =
+    const { canInteract, interpolator, juiceAnimator, validateCandidate, onPlaceMagnet, selectedVariant } =
       propsRef.current;
     if (canInteract && !interpolator.isActive && !juiceAnimator.isCollecting && !pendingDropRef.current) {
       const xFp = toFp(pt.x);
       const yFp = toFp(pt.y);
-      if (validateCandidate(xFp, yFp).valid) {
-        pendingDropRef.current = { x: pt.x, y: pt.y, expiresAt: performance.now() + 2500 };
-        onPlaceMagnet(xFp, yFp);
+      const variantId = selectedVariant ?? 'STANDARD';
+      if (validateCandidate(xFp, yFp, variantId).valid) {
+        pendingDropRef.current = {
+          x: pt.x,
+          y: pt.y,
+          expiresAt: performance.now() + 2500,
+          variantId,
+        };
+        onPlaceMagnet(xFp, yFp, variantId);
       }
     }
   };

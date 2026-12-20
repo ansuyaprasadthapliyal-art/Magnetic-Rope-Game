@@ -2,10 +2,10 @@ import { FP_ONE, fpDiv, fpMax, fpMul, fpSqrt, toFp } from '../math/fixedPoint.js
 import { vec2DistSq, type Vec2Fp } from '../math/vec2Fp.js';
 import type { MagnetEntity, SurfaceProfile, WorldConfig, WorldState } from '../types.js';
 
-const SOFTENING_FP = toFp(220);
-const MAX_ACCEL_FP = toFp(3800);
-const CLUSTER_PULL_ATTENUATION_FP = toFp(0.55);
-const KINETIC_FRICTION_RATIO_FP = toFp(0.65);
+const SOFTENING_FP = toFp(140);
+const MAX_ACCEL_FP = toFp(4600);
+const CLUSTER_PULL_ATTENUATION_FP = toFp(0.72);
+const KINETIC_FRICTION_RATIO_FP = toFp(0.62);
 
 /**
  * Accumulates pairwise deterministic magnetic dipole forces between magnets i and j
