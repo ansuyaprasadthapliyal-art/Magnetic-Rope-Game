@@ -17,12 +17,10 @@ import {
 } from '../engine/magnetSkins';
 import {
   LOGIN_REWARDS_7DAY,
-  RANK_TIERS,
-  STANDARD_BADGES,
-  getRankForLevel,
   xpNeededForLevel,
   type PlayerProgressionState,
 } from '../engine/progression';
+import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
 
 function getSecondsUntilUtcMidnight(): number {
   const now = new Date();
@@ -356,7 +354,6 @@ export const AchievementsScreen: React.FC<{
   privateRoomsHosted = 0,
   invitesSent = 0,
 }) => {
-  const rankInfo = getRankForLevel(progression.level);
   const [filter, setFilter] = useState<'ALL' | 'UNLOCKED' | 'LOCKED'>('ALL');
   const ctx: AchievementCheckContext = {
     progression,
@@ -377,14 +374,10 @@ export const AchievementsScreen: React.FC<{
 
   return (
     <div className="mrg-container">
-      <h1 className="hero-title-gold" style={{ fontSize: '1.5rem', textAlign: 'center' }}>
-        ACHIEVEMENTS &amp; RANKS
-      </h1>
-
       <div className="parchment-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>
-            🏆 Achievement Badges ({unlockedCount}/{ACHIEVEMENTS_60.length})
+          <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>
+            Achievement Badges ({unlockedCount}/{ACHIEVEMENTS_60.length})
           </div>
           <div style={{ display: 'flex', gap: '6px' }}>
             {(['ALL', 'UNLOCKED', 'LOCKED'] as const).map((tab) => (
@@ -420,35 +413,6 @@ export const AchievementsScreen: React.FC<{
               <div style={{ fontSize: '0.66rem', color: 'var(--ink-muted)', lineHeight: 1.2 }}>{b.description}</div>
             </div>
           ))}
-        </div>
-      </div>
-
-      <div className="parchment-card" style={{ padding: '14px' }}>
-        <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '8px' }}>
-          📈 10-Tier Rank Ladder (Current: Lv. {progression.level} {rankInfo.current.name})
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          {RANK_TIERS.map((tier) => {
-            const reached = progression.level >= tier.minLevel;
-            return (
-              <div
-                key={tier.name}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '6px 10px',
-                  borderRadius: '10px',
-                  background: reached ? '#dff7d2' : '#fffdf7',
-                  border: reached ? '1px solid #2f8a3d' : '1px solid #e2d7bc',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-              >
-                <span>{tier.icon} {tier.name}</span>
-                <span>Lv. {tier.minLevel}+</span>
-              </div>
-            );
-          })}
         </div>
       </div>
     </div>
@@ -659,7 +623,7 @@ export const ProfileScreen: React.FC<{
   onLogout,
   onDeleteAccount,
 }) => {
-  const rankInfo = getRankForLevel(progression.level);
+  const rankInfo = getRankProgress(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
   const xpPct = Math.min(100, Math.round((progression.xp / Math.max(1, xpMax)) * 100));
   const winRate =
@@ -730,7 +694,12 @@ export const ProfileScreen: React.FC<{
               <div className="profile-name-row">
                 <span className="profile-display-name">{playerName}</span>
                 <span className="profile-rank-pill">
-                  {rankInfo.current.icon} Lv. {progression.level} {rankInfo.current.name}
+                  <img
+                    src={getRankThumbUrl(rankInfo.current)}
+                    alt=""
+                    style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+                  />
+                  Lv. {progression.level} {rankInfo.current.name}
                 </span>
               </div>
               <div className="profile-xp-bar-row">

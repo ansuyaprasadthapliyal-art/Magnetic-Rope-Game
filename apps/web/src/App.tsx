@@ -27,6 +27,8 @@ import { MatchStartIntro } from './components/MatchStartIntro';
 import { MatchmakingOverlay } from './components/MatchmakingOverlay';
 import { OfflineSetupModal } from './components/OfflineSetupModal';
 import { OpeningIntro } from './components/OpeningIntro';
+import { RankLadderScreen } from './components/RankLadderScreen';
+import { RankUpRevealModal } from './components/RankUpRevealModal';
 import { SkyIslandBackdrop } from './components/SkyIslandBackdrop';
 import {
   KeyframeInterpolator,
@@ -48,6 +50,7 @@ import {
   saveProfileExtras,
   type ProfileExtrasState,
 } from './engine/achievements';
+import { getCurrentRank, type RankEntry } from './engine/ranks';
 import {
   MAGNET_SKINS,
   loadMagnetSkinsState,
@@ -109,6 +112,18 @@ export const App: React.FC = () => {
   const [turnTimerSec, setTurnTimerSec] = useState<number>(25);
   const [magnetsPerPlayer] = useState(10);
   const [progression, setProgression] = useState<PlayerProgressionState>(() => loadProgression());
+  const prevRankLevelRef = useRef<number>(getCurrentRank(progression.level).level);
+  const [rankUpReveal, setRankUpReveal] = useState<RankEntry | null>(null);
+  useEffect(() => {
+    const nextRank = getCurrentRank(progression.level);
+    if (nextRank.level > prevRankLevelRef.current) {
+      prevRankLevelRef.current = nextRank.level;
+      setRankUpReveal(nextRank);
+    } else if (nextRank.level < prevRankLevelRef.current) {
+      // Account reset / switch
+      prevRankLevelRef.current = nextRank.level;
+    }
+  }, [progression.level]);
   const [magnetSkins, setMagnetSkins] = useState<MagnetSkinsState>(() => {
     const loaded = loadMagnetSkinsState();
     setActiveMagnetSkin(loaded.equipped);
@@ -180,6 +195,7 @@ export const App: React.FC = () => {
     playerIndex: number;
   } | null>(null);
   const remoteEmoteTimerRef = useRef<number | null>(null);
+  const remoteDragTimerRef = useRef<number | null>(null);
 
   const mmPollRef = useRef<number | null>(null);
 
@@ -376,6 +392,10 @@ export const App: React.FC = () => {
       onlineResultRef.current = null;
       onlineResultRecordedRef.current = false;
       setRemoteDrag(null);
+      if (remoteDragTimerRef.current !== null) {
+        window.clearTimeout(remoteDragTimerRef.current);
+        remoteDragTimerRef.current = null;
+      }
       setRemoteEmote(null);
       if (remoteEmoteTimerRef.current !== null) {
         window.clearTimeout(remoteEmoteTimerRef.current);
@@ -427,6 +447,7 @@ export const App: React.FC = () => {
         },
         onSimulation: (sim) => {
           soundEngine.playDrop();
+          setRemoteDrag(null);
           const speed = sim.pickedUpCount >= 3 ? 0.75 : 1.0;
           interpolatorRef.current.start(sim.keyframes, speed);
           setRemoteSnap((prev) => {
@@ -459,6 +480,30 @@ export const App: React.FC = () => {
             }
 
             if (lastKf) {
+              const snappedIds = new Set(sim.snappedClusters.flat());
+              const prevById = new Map(prev.worldState.magnets.map((m) => [m.id, m]));
+              const seen = new Set<number>();
+              const mergedMagnets: typeof prev.worldState.magnets = [];
+              for (const m of lastKf.magnets) {
+                if (snappedIds.has(m.id) || seen.has(m.id)) continue;
+                seen.add(m.id);
+                const prior = prevById.get(m.id);
+                mergedMagnets.push({
+                  id: m.id,
+                  // Keep each stone's real owner: never repaint the whole board
+                  // with the last placer's color.
+                  ownerId: prior?.ownerId ?? sim.placedBy,
+                  variantId: prior?.variantId ?? sim.placement.variantId ?? 'STANDARD',
+                  pos: { x: m.xFp, y: m.yFp },
+                  vel: { x: 0, y: 0 },
+                  force: { x: 0, y: 0 },
+                  radiusFp: prior?.radiusFp ?? next.worldState.magnets[0]?.radiusFp ?? 917504,
+                  massFp: prior?.massFp ?? 65536,
+                  dipoleStrengthFp: prior?.dipoleStrengthFp ?? 65536,
+                  polarity: prior?.polarity ?? 1,
+                  clusterId: -1,
+                });
+              }
               next.worldState = {
                 ...next.worldState,
                 rope: {
@@ -470,21 +515,7 @@ export const App: React.FC = () => {
                       : n.pos,
                   })),
                 },
-                magnets: lastKf.magnets
-                  .filter((m) => !sim.snappedClusters.some((c) => c.includes(m.id)))
-                  .map((m) => ({
-                    id: m.id,
-                    ownerId: sim.placedBy,
-                    variantId: 'STANDARD',
-                    pos: { x: m.xFp, y: m.yFp },
-                    vel: { x: 0, y: 0 },
-                    force: { x: 0, y: 0 },
-                    radiusFp: next.worldState.magnets[0]?.radiusFp ?? 917504,
-                    massFp: 65536,
-                    dipoleStrengthFp: 65536,
-                    polarity: 1,
-                    clusterId: -1,
-                  })),
+                magnets: mergedMagnets,
               };
             }
             return next;
@@ -498,6 +529,7 @@ export const App: React.FC = () => {
           forceUpdate();
         },
         onTurnStart: (t) => {
+          setRemoteDrag(null);
           setRemoteSnap((prev) =>
             prev
               ? {
@@ -509,7 +541,22 @@ export const App: React.FC = () => {
               : prev
           );
         },
-        onOpponentDrag: (drag) => setRemoteDrag(drag.active ? drag : null),
+        onOpponentDrag: (drag) => {
+          if (remoteDragTimerRef.current !== null) {
+            window.clearTimeout(remoteDragTimerRef.current);
+            remoteDragTimerRef.current = null;
+          }
+          if (!drag.active) {
+            setRemoteDrag(null);
+            return;
+          }
+          setRemoteDrag(drag);
+          // A lost "inactive" frame must not leave a ghost magnet on the board.
+          remoteDragTimerRef.current = window.setTimeout(() => {
+            setRemoteDrag(null);
+            remoteDragTimerRef.current = null;
+          }, 1200);
+        },
         onEmote: (emote) => {
           setRemoteEmote({ playerId: emote.playerId, emoteId: emote.emoteId, ts: Date.now() });
           if (remoteEmoteTimerRef.current !== null) {
@@ -544,7 +591,7 @@ export const App: React.FC = () => {
       const code = match[1].toUpperCase();
       void (async () => {
         try {
-          const room = await remoteClientRef.current!.joinRoomByCode(code);
+          const room = await remoteClientRef.current!.joinRoomByCode(code, magnetSkins.equipped);
           connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
             roomId: room.roomId,
             snapshot: room.snapshot,
@@ -596,6 +643,7 @@ export const App: React.FC = () => {
         id: 'local-p1',
         name: playerName || 'Player 1',
         color: PLAYER_COLORS[0],
+        skinId: magnetSkins.equipped,
         isBot: false,
         mmr: 1000,
         remainingMagnets: magnetsPerPlayer,
@@ -632,6 +680,7 @@ export const App: React.FC = () => {
         id: 'local-p1',
         name: playerName || 'You',
         color: PLAYER_COLORS[0],
+        skinId: magnetSkins.equipped,
         isBot: false,
         mmr: 1000,
         remainingMagnets: magnetsPerPlayer,
@@ -658,12 +707,15 @@ export const App: React.FC = () => {
     if (!requireGoogleForOnline('Private Custom Rooms')) return;
     setHubStatus('Creating private room...');
     try {
-      const room = await remoteClientRef.current!.createCustomRoom({
-        ropeSize,
-        surface,
-        magnetsPerPlayer,
-        turnTimerSec,
-      });
+      const room = await remoteClientRef.current!.createCustomRoom(
+        {
+          ropeSize,
+          surface,
+          magnetsPerPlayer,
+          turnTimerSec,
+        },
+        magnetSkins.equipped
+      );
       connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
         roomId: room.roomId,
         snapshot: room.snapshot,
@@ -678,7 +730,7 @@ export const App: React.FC = () => {
     if (!requireGoogleForOnline('Private Custom Rooms')) return;
     setHubStatus(`Joining ${code}...`);
     try {
-      const room = await remoteClientRef.current!.joinRoomByCode(code);
+      const room = await remoteClientRef.current!.joinRoomByCode(code, magnetSkins.equipped);
       connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
         roomId: room.roomId,
         snapshot: room.snapshot,
@@ -693,7 +745,7 @@ export const App: React.FC = () => {
     setIsMatchmaking(true);
     setHubStatus(null);
     try {
-      const res = await remoteClientRef.current!.enqueueMatchmaking(ropeSize);
+      const res = await remoteClientRef.current!.enqueueMatchmaking(ropeSize, magnetSkins.equipped);
       if (res.status === 'MATCHED') {
         setIsMatchmaking(false);
         connectToOnlineRoom(res.wsUrl, res.roomToken, undefined, {
@@ -749,6 +801,7 @@ export const App: React.FC = () => {
           id: 'puzzle-you',
           name: playerName || 'You',
           color: PLAYER_COLORS[0],
+          skinId: magnetSkins.equipped,
           isBot: false,
           mmr: 1000,
           remainingMagnets: data.parMoves ?? 3,
@@ -1138,6 +1191,7 @@ export const App: React.FC = () => {
         result={onlineResult}
         players={remoteSnap?.players ?? []}
         myUserId={myId}
+        playerLevel={progression.level}
         pending={!onlineResult}
         rematchDisabled={opponentGone}
         rematchNote={
@@ -1615,6 +1669,7 @@ export const App: React.FC = () => {
             <PrivateLobbyScreen
               snapshot={remoteSnap}
               myUserId={remoteClientRef.current.userId ?? ''}
+              myLevel={progression.level}
               onBack={() => {
                 if (remoteClientRef.current) void remoteClientRef.current.leaveLobby();
                 setRemoteSnap(null);
@@ -1711,6 +1766,8 @@ export const App: React.FC = () => {
             onOpenCustomize={() => setActiveTab('COLLECTION')}
           />
         )}
+
+        {activeTab === 'RANKS' && <RankLadderScreen playerLevel={progression.level} />}
 
         {activeTab === 'ACHIEVEMENTS' && (
           <AchievementsScreen
@@ -1827,6 +1884,14 @@ export const App: React.FC = () => {
       </main>
 
       {showIntro && <OpeningIntro onComplete={() => setShowIntro(false)} />}
+
+      {rankUpReveal && (
+        <RankUpRevealModal
+          rank={rankUpReveal}
+          headline="RANK UP!"
+          onClose={() => setRankUpReveal(null)}
+        />
+      )}
 
       {showOfflineSetup && (
         <OfflineSetupModal

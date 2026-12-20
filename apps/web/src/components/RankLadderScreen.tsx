@@ -1,0 +1,303 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ALL_RANKS,
+  getRankFullUrl,
+  getRankProgress,
+  getRankThumbUrl,
+  type RankEntry,
+} from '../engine/ranks';
+import { RankUpRevealModal } from './RankUpRevealModal';
+
+const TrophySvg: React.FC = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M7 4h10v5a5 5 0 0 1-10 0V4Z"
+      fill="#F6B93B"
+      stroke="#9C650C"
+      strokeWidth="1.6"
+    />
+    <path
+      d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v5M8 20h8"
+      stroke="#9C650C"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const CheckSvg: React.FC = () => (
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <circle cx="10" cy="10" r="8.5" fill="#16C784" />
+    <path
+      d="M6.2 10.2 8.8 12.8 14 7.5"
+      stroke="#ffffff"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const LockSvg: React.FC = () => (
+  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <rect x="4.5" y="9" width="11" height="8" rx="2" fill="#94A3B8" />
+    <path
+      d="M7 9V6.8a3 3 0 0 1 6 0V9"
+      stroke="#64748B"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const PlaySvg: React.FC = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" fill="#ffffff" />
+    <path d="M10 8.5v7l6-3.5-6-3.5Z" fill="#0EA66C" />
+  </svg>
+);
+
+export const RankLadderScreen: React.FC<{
+  playerLevel: number;
+}> = ({ playerLevel }) => {
+  const progress = getRankProgress(playerLevel);
+  const { current, next, levelsRemaining, progressPct, isMaxRank } = progress;
+
+  const currentTileRef = useRef<HTMLButtonElement | null>(null);
+  const [selectedRank, setSelectedRank] = useState<RankEntry | null>(null);
+  const [revealRank, setRevealRank] = useState<RankEntry | null>(null);
+
+  // Preload only current + next rank thumbnails so initial open is instant.
+  useEffect(() => {
+    const curImg = new Image();
+    curImg.src = getRankThumbUrl(current);
+    if (next) {
+      const nextImg = new Image();
+      nextImg.src = getRankThumbUrl(next);
+    }
+  }, [current, next]);
+
+  // Auto-scroll the 41-rank grid to the player's current rank on open.
+  useEffect(() => {
+    currentTileRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [current.level]);
+
+  return (
+    <div className="rank-container">
+      <div className="rank-shell-card">
+        {/* Top Header */}
+        <div className="rank-header">
+          <div className="rank-header-left">
+            <div className="rank-header-trophy">
+              <TrophySvg />
+            </div>
+            <div>
+              <h1 style={{ fontFamily: 'var(--display)', fontSize: '1.38rem', fontWeight: 800, lineHeight: 1.1 }}>
+                Rank Ladder
+              </h1>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                41 Ranks &bull; Lv.1 to Lv.200
+              </div>
+            </div>
+          </div>
+
+          <div className="rank-current-chip">
+            <img
+              src={getRankThumbUrl(current)}
+              alt={current.name}
+              style={{ width: '26px', height: '26px', objectFit: 'contain' }}
+            />
+            <span>
+              Current: Lv.{playerLevel} {current.name}
+            </span>
+          </div>
+        </div>
+
+        {/* 2-Column Split Body */}
+        <div className="rank-body-split">
+          {/* Left Hero Spotlight Card */}
+          <div className="rank-hero-panel">
+            <div className="rank-hero-pill">CURRENT RANK</div>
+
+            <div className="rank-hero-badge-box">
+              <img
+                src={getRankFullUrl(current)}
+                alt={current.name}
+                className="rank-hero-badge-img"
+              />
+            </div>
+
+            <div className="rank-hero-title">{current.name}</div>
+            <div className="rank-hero-lvl-pill">Lv.{playerLevel}</div>
+
+            <div className="rank-hero-progress">
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#D7FFF0' }}>
+                {isMaxRank
+                  ? 'MAX RANK REACHED'
+                  : `${levelsRemaining} level${levelsRemaining === 1 ? '' : 's'} to ${next!.name} (Lv.${next!.level})`}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className="rank-hero-track">
+                  <div className="rank-hero-fill" style={{ width: `${progressPct}%` }} />
+                </div>
+                {next && (
+                  <img
+                    src={getRankThumbUrl(next)}
+                    alt={next.name}
+                    style={{ width: '22px', height: '22px', objectFit: 'contain', flexShrink: 0 }}
+                  />
+                )}
+              </div>
+            </div>
+
+            {next ? (
+              <div className="rank-hero-next-row">
+                <img
+                  src={getRankThumbUrl(next)}
+                  alt={next.name}
+                  style={{ width: '48px', height: '48px', objectFit: 'contain', flexShrink: 0 }}
+                />
+                <div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 800, letterSpacing: '0.08em', color: '#9BEFD0' }}>
+                    NEXT RANK
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800 }}>{next.name}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'rgba(255,255,255,0.78)' }}>Lv.{next.level}</div>
+                </div>
+              </div>
+            ) : (
+              <div className="rank-hero-next-row">
+                <div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 800, letterSpacing: '0.08em', color: '#FFE07D' }}>
+                    PINNACLE
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800 }}>MAX RANK</div>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="rank-watch-btn"
+              onClick={() => setRevealRank(current)}
+            >
+              <PlaySvg />
+              <span>Watch Reveal</span>
+            </button>
+          </div>
+
+          {/* Right 3-Column Scrollable 41-Rank Grid */}
+          <div className="rank-grid-wrap">
+            <div className="rank-grid-scroll">
+              <div className="rank-grid">
+                {ALL_RANKS.map((r) => {
+                  const isCurrent = r.level === current.level;
+                  const isCompleted = r.level < current.level;
+                  const isLocked = r.level > playerLevel;
+                  return (
+                    <button
+                      key={r.level}
+                      ref={isCurrent ? currentTileRef : undefined}
+                      type="button"
+                      className={`rank-tile ${isCurrent ? 'is-current' : ''} ${isLocked ? 'is-locked' : ''}`}
+                      onClick={() => setSelectedRank(r)}
+                    >
+                      {isCurrent && <span className="rank-tile-current-tag">CURRENT</span>}
+                      <img
+                        src={getRankThumbUrl(r)}
+                        alt={r.name}
+                        loading={isCurrent || r.level === next?.level ? 'eager' : 'lazy'}
+                        className="rank-tile-thumb"
+                      />
+                      <div style={{ fontSize: '0.8rem', fontWeight: 800, lineHeight: 1.15, color: '#12303A' }}>
+                        {r.name}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                        Lv.{r.level}+
+                      </div>
+                      {isCompleted && (
+                        <span className="rank-tile-status-ico" aria-label="Completed">
+                          <CheckSvg />
+                        </span>
+                      )}
+                      {isLocked && (
+                        <span className="rank-tile-status-ico" aria-label="Locked">
+                          <LockSvg />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ textAlign: 'center', fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+              Scroll for all 41 ranks up to Lv.200 Magnetic Deity
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Rank Detail Modal */}
+      {selectedRank && (
+        <div
+          className="rank-reveal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedRank.name}
+          onClick={() => setSelectedRank(null)}
+        >
+          <div className="rank-reveal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="rank-hero-pill">
+              {selectedRank.level === current.level
+                ? 'CURRENT RANK'
+                : selectedRank.level < current.level
+                  ? 'UNLOCKED'
+                  : 'LOCKED'}
+            </div>
+            <img
+              src={getRankFullUrl(selectedRank)}
+              alt={selectedRank.name}
+              style={{ width: '210px', height: '210px', objectFit: 'contain', padding: '8px' }}
+            />
+            <div className="rank-hero-title">{selectedRank.name}</div>
+            <div className="rank-hero-lvl-pill">Required: Lv.{selectedRank.level}+</div>
+
+            {selectedRank.hasVideo && (
+              <button
+                type="button"
+                className="rank-watch-btn"
+                onClick={() => {
+                  const target = selectedRank;
+                  setSelectedRank(null);
+                  setRevealRank(target);
+                }}
+              >
+                <PlaySvg />
+                <span>Watch Reveal</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn-cream"
+              style={{ width: '100%', marginTop: '4px' }}
+              onClick={() => setSelectedRank(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Video / Badge Reveal */}
+      {revealRank && (
+        <RankUpRevealModal
+          rank={revealRank}
+          headline={revealRank.level === current.level ? 'RANK REVEAL' : 'RANK PREVIEW'}
+          onClose={() => setRevealRank(null)}
+        />
+      )}
+    </div>
+  );
+};

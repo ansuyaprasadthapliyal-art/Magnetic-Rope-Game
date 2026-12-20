@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import type { RoomConfig, RoomSnapshotPayload } from '@mrg/shared';
+import { getCurrentRank, getRankThumbUrl } from '../engine/ranks';
+import { QuickChatControl } from '../components/QuickChatControl';
+import { QuickChatToast } from '../components/QuickChatToast';
+import type { QuickEmoteId } from '../components/quickChat';
 
 interface PrivateLobbyScreenProps {
   snapshot: RoomSnapshotPayload;
   myUserId: string;
+  myLevel?: number;
   onBack: () => void;
   onToggleReady: (ready: boolean) => void;
   onUpdateConfig: (patch: Partial<RoomConfig>) => void;
   onStartMatch: () => void;
-  onSendEmote: (emote: string) => void;
+  onSendEmote: (emote: QuickEmoteId) => void;
+  incomingEmote?: { playerId: string; emoteId: string; ts: number } | null;
 }
 
 /**
@@ -19,17 +25,22 @@ interface PrivateLobbyScreenProps {
 export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
   snapshot,
   myUserId,
+  myLevel = 1,
   onBack,
   onToggleReady,
   onUpdateConfig,
   onStartMatch,
   onSendEmote,
+  incomingEmote = null,
 }) => {
   const [copied, setCopied] = useState(false);
   const myPlayer = snapshot.players.find((p) => p.id === myUserId);
   const isHost = Boolean(myPlayer?.isHost);
   const code = snapshot.roomCode ?? '------';
   const inviteUrl = `${window.location.origin}/join/${code}`;
+  const emoteSender = incomingEmote
+    ? snapshot.players.find((p) => p.id === incomingEmote.playerId)
+    : null;
 
   const handleCopy = async (text: string) => {
     try {
@@ -191,6 +202,17 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
             <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>
               {p.name} {p.isHost ? '(Host)' : ''}
             </div>
+            {/* TODO: sync remote player level/rank in PlayerSlot so opponent rank displays too */}
+            {p.id === myUserId && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.68rem', fontWeight: 700, color: '#0B4A3E' }}>
+                <img
+                  src={getRankThumbUrl(getCurrentRank(myLevel))}
+                  alt=""
+                  style={{ width: '16px', height: '16px', objectFit: 'contain' }}
+                />
+                <span>{getCurrentRank(myLevel).name}</span>
+              </div>
+            )}
             <span
               style={{
                 background: p.ready ? '#2f8a57' : '#d2862a',
@@ -377,6 +399,10 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
         </div>
       </div>
 
+      {incomingEmote && (
+        <QuickChatToast senderName={emoteSender?.name ?? 'Opponent'} emoteId={incomingEmote.emoteId} />
+      )}
+
       {/* Bottom Action Row */}
       <div style={{ display: 'flex', gap: '10px', alignItems: 'stretch' }}>
         {isHost ? (
@@ -409,16 +435,7 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
             {myPlayer?.ready ? 'READY ✓ (TAP TO UNREADY)' : 'MARK READY'}
           </button>
         )}
-        <button
-          type="button"
-          className="btn-cream"
-          style={{ width: '74px', fontSize: '0.7rem', lineHeight: 1.15 }}
-          onClick={() => onSendEmote('👋')}
-        >
-          💬
-          <div>QUICK</div>
-          <div>CHAT</div>
-        </button>
+        <QuickChatControl onSend={onSendEmote} />
       </div>
     </div>
   );

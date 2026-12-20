@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
 import {
-  getRankForLevel,
   xpNeededForLevel,
   type PlayerProgressionState,
 } from '../engine/progression';
+import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
 
 interface HomeHubScreenProps {
   playerName: string;
@@ -51,7 +51,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const [showSettings, setShowSettings] = useState(false);
   const [tipBanner, setTipBanner] = useState<string | null>(null);
 
-  const rankInfo = getRankForLevel(progression.level);
+  const rankInfo = getRankProgress(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
   const xpPct = Math.min(100, Math.round((progression.xp / xpMax) * 100));
   const unreadCount = progression.notifications.filter((n) => !n.read).length;
@@ -90,8 +90,13 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 {renderAvatar(22)}
                 <span className="hub-profile-text">
                   <span className="hub-profile-name">{playerName}</span>
-                  <span className="hub-profile-sub">
-                    Lv. {progression.level} • {rankInfo.current.name}
+                  <span className="hub-profile-sub" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <img
+                      src={getRankThumbUrl(rankInfo.current)}
+                      alt=""
+                      style={{ width: '16px', height: '16px', objectFit: 'contain' }}
+                    />
+                    Lv. {progression.level} &bull; {rankInfo.current.name}
                   </span>
                   <span className="hub-xp-row">
                     <span className="hub-xp-track">
@@ -241,8 +246,13 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 <span>{playerName}</span>
                 <SpriteIcon name="crown" size={18} />
               </span>
-              <span className="hub-profile-sub">
-                Lv. {progression.level} • {rankInfo.current.name}
+              <span className="hub-profile-sub" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <img
+                  src={getRankThumbUrl(rankInfo.current)}
+                  alt=""
+                  style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+                />
+                Lv. {progression.level} &bull; {rankInfo.current.name}
               </span>
               <span className="hub-xp-row">
                 <span className="hub-xp-track">
@@ -263,7 +273,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             <img src="/icons/ranking.svg" alt="" width={40} height={40} style={{ flexShrink: 0 }} />
             <span>
               <small>Next Rank</small>
-              <strong>{rankInfo.next ? rankInfo.next.name : 'Eternal Legend'}</strong>
+              <strong>{rankInfo.next ? rankInfo.next.name : 'MAX RANK'}</strong>
               <span className="rank-track">
                 <span className="rank-fill" style={{ width: `${xpPct}%` }} />
               </span>

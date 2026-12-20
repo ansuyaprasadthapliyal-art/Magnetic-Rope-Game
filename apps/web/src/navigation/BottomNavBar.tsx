@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SpriteIcon } from '../components/SpriteIcon';
 
-export type NavTab = 'PLAY' | 'ROOMS' | 'SOLO' | 'COLLECTION' | 'ACHIEVEMENTS' | 'PROFILE';
+export type NavTab = 'PLAY' | 'ROOMS' | 'SOLO' | 'COLLECTION' | 'RANKS' | 'ACHIEVEMENTS' | 'PROFILE';
 
 interface BottomNavBarProps {
   activeTab: NavTab;
@@ -14,15 +14,17 @@ interface NavItemDef {
   id: NavTab;
   label: string;
   iconSrc?: string;
-  sprite?: 'home' | 'exit';
+  sprite?: 'home' | 'exit' | 'trophy';
   group: 'MAIN' | 'COMPETE';
+  desktopOnly?: boolean;
 }
 
 const ITEMS: NavItemDef[] = [
   { id: 'PLAY', label: 'Home', sprite: 'home', group: 'MAIN' },
   { id: 'COLLECTION', label: 'Customize', iconSrc: '/icons/style.svg', group: 'MAIN' },
   { id: 'SOLO', label: 'Daily Tasks', iconSrc: '/icons/daily-task.svg', group: 'MAIN' },
-  { id: 'ACHIEVEMENTS', label: 'Leaderboard', iconSrc: '/icons/ranking.svg', group: 'COMPETE' },
+  { id: 'RANKS', label: 'Ranking', iconSrc: '/icons/ranking.svg', group: 'COMPETE' },
+  { id: 'ACHIEVEMENTS', label: 'Achievements', sprite: 'trophy', group: 'COMPETE', desktopOnly: true },
   { id: 'PROFILE', label: 'Profile', iconSrc: '/icons/profile.svg', group: 'COMPETE' },
 ];
 
@@ -49,12 +51,20 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const renderIcon = (item: NavItemDef) =>
-    item.iconSrc ? (
-      <img src={item.iconSrc} alt="" className="dosely-ico-img" aria-hidden="true" />
-    ) : (
-      <SpriteIcon name={item.sprite ?? 'home'} size={18} />
-    );
+  const renderIcon = (item: NavItemDef) => {
+    if (item.iconSrc) {
+      return <img src={item.iconSrc} alt="" className="dosely-ico-img" aria-hidden="true" />;
+    }
+    if (item.sprite === 'trophy') {
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+          <path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3" />
+        </svg>
+      );
+    }
+    return <SpriteIcon name={item.sprite === 'exit' ? 'exit' : 'home'} size={18} />;
+  };
 
   const mainItems = ITEMS.filter((i) => i.group === 'MAIN');
   const competeItems = ITEMS.filter((i) => i.group === 'COMPETE');
@@ -105,7 +115,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                   key={item.id}
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
-                  className={`dosely-snav__item ${isActive ? 'is-active' : ''}`}
+                  className={`dosely-snav__item ${isActive ? 'is-active' : ''} ${item.desktopOnly ? 'dosely-desktop-only' : ''}`}
                   onClick={() => onSelectTab(item.id)}
                   title={item.label}
                 >
@@ -130,7 +140,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                   key={item.id}
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
-                  className={`dosely-snav__item ${isActive ? 'is-active' : ''}`}
+                  className={`dosely-snav__item ${isActive ? 'is-active' : ''} ${item.desktopOnly ? 'dosely-desktop-only' : ''}`}
                   onClick={() => onSelectTab(item.id)}
                   title={item.label}
                 >

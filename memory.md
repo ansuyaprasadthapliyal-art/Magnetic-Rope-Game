@@ -382,3 +382,55 @@
   - Redesigned `ProfileScreen` to match the 2-column cream/parchment mockup (avatar ring + edit badge, rank pill, XP progress bar, Gold/Diamonds pills, Edit/Share Profile buttons, Display Name + Save, 4 colored stat tiles, 5 featured SVG badges with lock state, Settings & Privacy toggles, Play With Friends invite card, Daily Reward Claim banner, Recent Match summary, Google Account status + Sign Out / Delete Account).
   - Upgraded `AchievementsScreen` to display all 60 SVG badges with `All (60) / Unlocked / Locked` filter pills.
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3); `npm.cmd run build` PASS.
+
+---
+
+## Arena Responsiveness & Rope Layout (Implemented December 20, 2026)
+- **User demand:** rope arena should fully fit, feel edge-to-edge, and work on every device.
+- **Implemented:**
+  - New `apps/web/src/renderer/arenaLayout.ts`: single source of truth for the arena viewport (rope rest bounds + HUD safe insets + uniform scale), shared by rendering and pointer hit-testing.
+  - `apps/web/src/components/ArenaCanvas.tsx`: removed the fixed `WORLD_EXTENT = 320` and the `rect.width < 700` device proxy; layout now uses the rope rest shape (stable during snaps), supports an off-center world, and caps DPR at 2.
+  - `apps/web/src/renderer/HematitePieceRenderer.ts`: reserve towers/plaques moved to screen-space corner anchors (fixed readable pixel sizes, 2-6 players), never clipped and never inside the rope; `getReserveAnchorForPlayer` now returns the layout-aware snap fly-back target.
+  - HUD insets adapt on short screens (`height < 520` -> 76/26 instead of 96/32).
+- **Hardening follow-up (December 20, 2026):**
+  - Touch thumb offset is capped at ~56 CSS px regardless of arena scale and clamped to the arena view (`TOUCH_THUMB_OFFSET_MAX_PX` in `ArenaCanvas.tsx`).
+  - `?arenaDebug=1` draws the play-area rect, rope bbox, reserve anchors, and coverage label, and exposes `window.__mrgArenaDebug` (`describeArenaLayout` in `arenaLayout.ts`).
+  - `apps/web/test/arenaLayout.test.ts` (67 tests, `vitest` added to `@mrg/web`): 16 device sizes x 4 rope presets x 2-6 players; asserts rope inside the play area, one axis at 100%, reserves on-canvas and outside the rope, world/screen round-trip, determinism, and off-center custom rope centering.
+  - Runtime device-matrix check in the real app via fixed-size iframes: 320x568, 360x640, 375x667, 390x844, 412x915, 430x932, 768x1024, 820x1180, 844x390, 932x430, 1024x768, 1280x800, 1366x768, 1440x900, 1920x1080, 2560x1440 - every size reported rope inside, reserve anchors inside, and exactly one axis filled at 100%.
+- **Visual verification (in-app browser):** 800x582, 390x844 (2P and 6P), 844x390, plus the debug overlay at 320x568 and 1920x1080. Reserve plaques fully visible and readable, no render errors (only expected local API/Google origin console errors).
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 67/67); `npm.cmd run build` PASS (hardening bundle `/assets/index-CA-De5DL.js`).
+- **Status:** Both the base fit fix and the hardening follow-up are DEPLOYED to Cloudflare Pages on December 20, 2026 (latest deployment `https://2928a564.magnetic-rope-game.pages.dev`, production branch `main`); canonical `https://magnetic-rope-game.pages.dev/` serves the hardening bundle `/assets/index-CA-De5DL.js` (200). Worker unchanged; `/health` 200 with `hasRedis:true, hasNeonSql:true`. GitHub push not done: this workspace is not a git repo and `git` is not installed. Next: real-device QA (open `?arenaDebug=1` to inspect fit on each device).
+
+---
+
+## Glitch Fix Plan: Quick Chat, Magnet Overlap, Per-Player Skins (Proposed December 20, 2026)
+- **User reports:** Quick Chat still errors; magnet overlap appears even when it is not a player's turn; each player's magnets should use a different skin.
+- **Verified code findings (read-only):**
+  - Quick Chat: the legacy relay `EMOTE` payload has no `id`/`ts` (`apps/server/src/ws/roomWs.ts`), so repeating the same emote is deduped forever; the 15s stale filter in `RemoteMatchClient.handleIncomingEmote` can drop valid emotes when the device clock is skewed; the Durable Object silently drops emotes within 800ms (`match-do.ts`); WebRTC sends have no delivery fallback; the Redis emote key TTL is 6s, so backgrounded tabs miss emotes.
+  - Magnet overlap: the opponent drag ghost (`remoteDrag`) is never cleared on turn change or simulation; the optimistic pending drop can render alongside the authoritative magnet; `App.tsx` `onSimulation` rewrites `ownerId: sim.placedBy` for every magnet on the board.
+  - Skins: `drawHematiteMagnet` uses one global `activeSkinId` (`HematitePieceRenderer.ts`); `PlayerSlot` has no skin field (`packages/shared/src/index.ts`).
+- **Proposed plan:** (A) Quick Chat reliability: include `id`/`ts` in every relay payload, server-clock-safe stale filtering, reset dedupe per room, 30s TTL, dual-path send with fallback, remove the silent 800ms drop or surface it; (B) Overlap: clear the drag ghost on turn/simulation/snapshot plus an inactive broadcast, gate the pending drop by turn, dedupe magnets by id, preserve original `ownerId`; (C) Skins: optional `skinId` on `PlayerSlot`, send the equipped skin on create/join/enqueue, renderer takes a per-magnet skin with deterministic per-index fallback, reserves use the player's skin; (D) verification: typecheck/test/build, two-client local repro, then user two-device QA.
+- **Status:** IMPLEMENTED and VERIFIED LOCALLY on December 20, 2026. Not deployed yet.
+- **Implemented:**
+  - **Quick Chat:** relay `EMOTE` payloads now always carry `id` + `ts` (legacy WS included); the Durable Object persists relay emotes to Redis with the same id (30s TTL), so relay and REST agree; DO rate limit `800ms -> 300ms`; Redis emote TTL `6s -> 30s` in Worker + legacy; `sendEmote` no longer uses the WebRTC fast-path (it had no delivery fallback) and only uses an authenticated relay; stale filtering moved to `apps/web/src/engine/emoteSync.ts` and never drops an emote when the server clock offset is unknown.
+  - **Overlap:** `App.tsx` clears `remoteDrag` on simulation/turn start and expires a lost ghost after 1.2s; `onSimulation` preserves each magnet's real `ownerId`/variant/physics fields and dedupes by id; the pending optimistic drop draws only while `canInteract`; the DO broadcasts an inactive `DRAG_PREVIEW` and deletes the drag key on place and on turn-timeout auto-drop.
+  - **Skins:** `PlayerSlot.skinId?` + `sanitizeSkinId` in `@mrg/shared`; Worker and legacy room create/join and matchmaking carry the equipped skin; `apps/web/src/engine/playerSkins.ts` resolves one distinct skin per seat with a 6-skin fallback palette; `drawHematiteMagnet` accepts a per-stone `skinId`; board/drag/ghost/pending/reserves all use the player's skin.
+- **Tests added:** `apps/web/test/emoteSync.test.ts` (8), `apps/web/test/playerSkins.test.ts` (4); the web suite is now 79 tests.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 79/79); `npm.cmd run build` PASS (`/assets/index-BIZD5b6q.js`). Runtime 4P browser check confirmed four distinct skins and no ghost magnet; console showed only the expected local API/Google-origin errors.
+- **Next:** deploy Worker + Pages after approval (the Worker changed), then two-device Quick Chat QA.
+
+---
+
+## Complete 41-Rank System (Lv.1 to Lv.200) & Separate Ranking/Achievements (Done)
+- **Data & Assets (`apps/web/src/data/ranks.json`, `apps/web/public/assets/ranks/`):**
+  - `ranks.json` is the single source of truth for all 41 ranks (`Lv.1 Novice Magnet` … `Lv.200 Magnetic Deity`), with `hasVideo: true` on 18 ranks.
+  - Extracted 41 full `1600px` `.webp` badges (`full/`, 26.91 MB), generated 41 `512px` `.webp` thumbnails (`thumb/`, 1.97 MB), and extracted 18 `.mp4` reveal videos (`videos/`, 81.39 MB).
+  - `apps/web/src/engine/ranks.ts`: `getCurrentRank`, `getNextRank`, `getRankProgress` (`MAX RANK` at Lv.200), `getRankThumbUrl`, `getRankFullUrl`, `getRankVideoUrl`.
+- **Navigation Split (`BottomNavBar.tsx`, `styles.css`):**
+  - Desktop/tablet sidebar shows separate `Ranking` (`RANKS`) and `Achievements` (`ACHIEVEMENTS`, `dosely-desktop-only`) items; mobile bottom bar hides `Achievements` (`< 768px`, still reachable via `View All ›` in Profile).
+- **UI & Reveal Components:**
+  - `apps/web/src/components/RankLadderScreen.tsx`: Mockup-exact 2-column Rank Ladder (emerald hero spotlight card + 3-col scrollable 41-rank grid, auto-scroll to current, uncropped badges, Rank Detail Modal with on-demand `Watch Reveal`).
+  - `apps/web/src/components/RankUpRevealModal.tsx`: Plays rank's AI `.mp4` once on demand (releasing buffers on close) with scale-in + glow fallback when `hasVideo === false` or video fails.
+  - Added current rank badge + name to Home player card (`HomeHubScreen.tsx`, no leaderboard on Home), Profile (`TabScreens.tsx`), Lobby (`PrivateLobbyScreen.tsx`, with `TODO` for remote levels), and Result screen (`MatchResultScreen.tsx`).
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 10/10, `@mrg/shared` 9/9, `@mrg/server` 3/3, `@mrg/web` 86/86 including `ranks.test.ts`); `npm.cmd run build` PASS.
+- **Deploy:** Cloudflare Pages `https://17eee76f.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).

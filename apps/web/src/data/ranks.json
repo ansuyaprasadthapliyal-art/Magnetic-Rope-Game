@@ -1,0 +1,293 @@
+{
+  "totalRanks": 41,
+  "maxLevel": 200,
+  "ranks": [
+    {
+      "level": 1,
+      "name": "Novice Magnet",
+      "badgeFile": "Lv001-Novice-Magnet.webp",
+      "videoFile": "Lv001-Novice-Magnet.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 5,
+      "name": "Apprentice",
+      "badgeFile": "Lv005-Apprentice.webp",
+      "videoFile": "Lv005-Apprentice.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 10,
+      "name": "Field Tactician",
+      "badgeFile": "Lv010-Field-Tactician.webp",
+      "videoFile": "Lv010-Field-Tactician.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 15,
+      "name": "Cluster Striker",
+      "badgeFile": "Lv015-Cluster-Striker.webp",
+      "videoFile": "Lv015-Cluster-Striker.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 20,
+      "name": "Chain Binder",
+      "badgeFile": "Lv020-Chain-Binder.webp",
+      "videoFile": "Lv020-Chain-Binder.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 25,
+      "name": "Dipole Specialist",
+      "badgeFile": "Lv025-Dipole-Specialist.webp",
+      "videoFile": "Lv025-Dipole-Specialist.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 30,
+      "name": "Storm Caller",
+      "badgeFile": "Lv030-Storm-Caller.webp",
+      "videoFile": "Lv030-Storm-Caller.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 35,
+      "name": "Master Achiever",
+      "badgeFile": "Lv035-Master-Achiever.webp",
+      "videoFile": "Lv035-Master-Achiever.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 40,
+      "name": "Crimson Knight",
+      "badgeFile": "Lv040-Crimson-Knight.webp",
+      "videoFile": "Lv040-Crimson-Knight.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 45,
+      "name": "Jade Guardian",
+      "badgeFile": "Lv045-Jade-Guardian.webp",
+      "videoFile": "Lv045-Jade-Guardian.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 50,
+      "name": "Grand Master",
+      "badgeFile": "Lv050-Grand-Master.webp",
+      "videoFile": "Lv050-Grand-Master.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 55,
+      "name": "Shadow Strategist",
+      "badgeFile": "Lv055-Shadow-Strategist.webp",
+      "videoFile": "Lv055-Shadow-Strategist.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 60,
+      "name": "Solar Knight",
+      "badgeFile": "Lv060-Solar-Knight.webp",
+      "videoFile": "Lv060-Solar-Knight.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 65,
+      "name": "Apex Magnetist",
+      "badgeFile": "Lv065-Apex-Magnetist.webp",
+      "videoFile": "Lv065-Apex-Magnetist.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 70,
+      "name": "Frost Monarch",
+      "badgeFile": "Lv070-Frost-Monarch.webp",
+      "videoFile": "Lv070-Frost-Monarch.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 75,
+      "name": "Thunder Emperor",
+      "badgeFile": "Lv075-Thunder-Emperor.webp",
+      "videoFile": "Lv075-Thunder-Emperor.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 80,
+      "name": "Mythic Sovereign",
+      "badgeFile": "Lv080-Mythic-Sovereign.webp",
+      "videoFile": "Lv080-Mythic-Sovereign.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 85,
+      "name": "Ember Warlord",
+      "badgeFile": "Lv085-Ember-Warlord.webp",
+      "videoFile": "Lv085-Ember-Warlord.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 90,
+      "name": "Diamond Monarch",
+      "badgeFile": "Lv090-Diamond-Monarch.webp",
+      "videoFile": "Lv090-Diamond-Monarch.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 95,
+      "name": "Eternal Legend",
+      "badgeFile": "Lv095-Eternal-Legend.webp",
+      "videoFile": "Lv095-Eternal-Legend.mp4",
+      "hasVideo": true
+    },
+    {
+      "level": 100,
+      "name": "Cosmic Warlord",
+      "badgeFile": "Lv100-Cosmic-Warlord.webp",
+      "videoFile": "Lv100-Cosmic-Warlord.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 105,
+      "name": "Nebula Knight",
+      "badgeFile": "Lv105-Nebula-Knight.webp",
+      "videoFile": "Lv105-Nebula-Knight.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 110,
+      "name": "Void Emperor",
+      "badgeFile": "Lv110-Void-Emperor.webp",
+      "videoFile": "Lv110-Void-Emperor.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 115,
+      "name": "Dark Matter Lord",
+      "badgeFile": "Lv115-Dark-Matter-Lord.webp",
+      "videoFile": "Lv115-Dark-Matter-Lord.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 120,
+      "name": "Celestial Titan",
+      "badgeFile": "Lv120-Celestial-Titan.webp",
+      "videoFile": "Lv120-Celestial-Titan.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 125,
+      "name": "Starforge Champion",
+      "badgeFile": "Lv125-Starforge-Champion.webp",
+      "videoFile": "Lv125-Starforge-Champion.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 130,
+      "name": "Astral Monarch",
+      "badgeFile": "Lv130-Astral-Monarch.webp",
+      "videoFile": "Lv130-Astral-Monarch.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 135,
+      "name": "Galaxy Guardian",
+      "badgeFile": "Lv135-Galaxy-Guardian.webp",
+      "videoFile": "Lv135-Galaxy-Guardian.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 140,
+      "name": "Infinity Overlord",
+      "badgeFile": "Lv140-Infinity-Overlord.webp",
+      "videoFile": "Lv140-Infinity-Overlord.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 145,
+      "name": "Quantum Sovereign",
+      "badgeFile": "Lv145-Quantum-Sovereign.webp",
+      "videoFile": "Lv145-Quantum-Sovereign.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 150,
+      "name": "Galactic Conqueror",
+      "badgeFile": "Lv150-Galactic-Conqueror.webp",
+      "videoFile": "Lv150-Galactic-Conqueror.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 155,
+      "name": "Supernova Emperor",
+      "badgeFile": "Lv155-Supernova-Emperor.webp",
+      "videoFile": "Lv155-Supernova-Emperor.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 160,
+      "name": "Time Weaver",
+      "badgeFile": "Lv160-Time-Weaver.webp",
+      "videoFile": "Lv160-Time-Weaver.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 165,
+      "name": "Reality Bender",
+      "badgeFile": "Lv165-Reality-Bender.webp",
+      "videoFile": "Lv165-Reality-Bender.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 170,
+      "name": "Dimension King",
+      "badgeFile": "Lv170-Dimension-King.webp",
+      "videoFile": "Lv170-Dimension-King.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 175,
+      "name": "Universe Guardian",
+      "badgeFile": "Lv175-Universe-Guardian.webp",
+      "videoFile": "Lv175-Universe-Guardian.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 180,
+      "name": "Cosmic Deity",
+      "badgeFile": "Lv180-Cosmic-Deity.webp",
+      "videoFile": "Lv180-Cosmic-Deity.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 185,
+      "name": "Infinity Deity",
+      "badgeFile": "Lv185-Infinity-Deity.webp",
+      "videoFile": "Lv185-Infinity-Deity.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 190,
+      "name": "Supreme Overlord",
+      "badgeFile": "Lv190-Supreme-Overlord.webp",
+      "videoFile": "Lv190-Supreme-Overlord.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 195,
+      "name": "Eternal Deity",
+      "badgeFile": "Lv195-Eternal-Deity.webp",
+      "videoFile": "Lv195-Eternal-Deity.mp4",
+      "hasVideo": false
+    },
+    {
+      "level": 200,
+      "name": "Magnetic Deity",
+      "badgeFile": "Lv200-Magnetic-Deity.webp",
+      "videoFile": "Lv200-Magnetic-Deity.mp4",
+      "hasVideo": false
+    }
+  ]
+}
