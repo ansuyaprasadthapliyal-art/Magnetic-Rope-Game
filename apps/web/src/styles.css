@@ -3152,46 +3152,87 @@ body::-webkit-scrollbar,
 }
 
 .rank-hero-panel {
+  --rank-glow: #2EE59D;
   border-radius: 22px;
   padding: 20px 18px 18px;
   background:
-    radial-gradient(circle at 50% 34%, rgba(44, 212, 160, 0.34) 0%, rgba(11, 74, 62, 0.1) 52%, transparent 72%),
-    linear-gradient(180deg, #0D5C4E 0%, #073830 58%, #0A6C53 100%);
+    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--rank-glow) 30%, transparent) 0%, rgba(10, 38, 36, 0.25) 54%, transparent 74%),
+    linear-gradient(180deg, #0D2D2B 0%, #07191A 60%, #0A2E2B 100%);
+  border: 1.5px solid color-mix(in srgb, var(--rank-glow) 42%, rgba(255, 255, 255, 0.14));
   color: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: center;
   position: relative;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 28px rgba(7, 56, 48, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 32px rgba(4, 20, 18, 0.42);
 }
 
 .rank-hero-pill {
   padding: 4px 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(124, 255, 203, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid color-mix(in srgb, var(--rank-glow) 55%, rgba(255, 255, 255, 0.25));
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.1em;
-  color: #D7FFF0;
+  color: #FFF8E7;
 }
 
-.rank-hero-badge-box {
-  width: 186px;
-  height: 186px;
-  padding: 8px;
+@keyframes rankHeroFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+
+.rank-hero-stage {
+  position: relative;
+  width: 100%;
+  height: 204px;
   display: grid;
   place-items: center;
 }
 
+.rank-hero-aura {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--rank-glow) 48%, transparent) 0%, transparent 70%);
+  filter: blur(18px);
+  pointer-events: none;
+}
+
+.rank-hero-pedestal {
+  position: absolute;
+  bottom: 10px;
+  width: 148px;
+  height: 20px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--rank-glow) 55%, #ffffff) 0%, transparent 72%);
+  opacity: 0.55;
+  filter: blur(5px);
+  pointer-events: none;
+}
+
 .rank-hero-badge-img {
-  width: 100%;
-  height: 100%;
+  position: relative;
+  z-index: 2;
+  width: 64%;
+  max-width: 224px;
+  height: 186px;
   object-fit: contain;
-  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 18px color-mix(in srgb, var(--rank-glow) 45%, transparent));
+  animation: rankHeroFloat 4.2s ease-in-out infinite;
+}
+
+.rank-next-badge-img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
 }
 
 .rank-hero-title {
@@ -3293,54 +3334,100 @@ body::-webkit-scrollbar,
 }
 
 .rank-tile {
+  --rank-glow: #2EE59D;
   position: relative;
-  border-radius: 16px;
-  padding: 12px 8px 10px;
-  background: #FFFFFF;
-  border: 1.5px solid rgba(18, 48, 58, 0.09);
+  border-radius: 18px;
+  padding: 14px 10px 12px;
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--rank-glow) 22%, transparent) 0%, transparent 72%),
+    linear-gradient(175deg, #13262C 0%, #0A1418 100%);
+  border: 1.5px solid color-mix(in srgb, var(--rank-glow) 34%, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 8px 18px rgba(6, 16, 20, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 6px;
   text-align: center;
-  min-height: 122px;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  min-height: 168px;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 
 .rank-tile:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(18, 48, 58, 0.1);
+  border-color: color-mix(in srgb, var(--rank-glow) 65%, #ffffff);
+  box-shadow: 0 12px 24px rgba(6, 16, 20, 0.34), 0 0 16px color-mix(in srgb, var(--rank-glow) 28%, transparent);
 }
 
 .rank-tile.is-current {
-  background: linear-gradient(180deg, #E8FFF4 0%, #FFFFFF 100%);
-  border: 2px solid #16C784;
-  box-shadow: 0 0 0 3px rgba(22, 199, 132, 0.18), 0 10px 22px rgba(22, 199, 132, 0.22);
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--rank-glow) 36%, transparent) 0%, transparent 75%),
+    linear-gradient(175deg, #113530 0%, #081A18 100%);
+  border: 2px solid #2EE59D;
+  box-shadow: 0 0 0 2px rgba(46, 229, 157, 0.22), 0 12px 26px rgba(14, 166, 108, 0.34);
 }
 
 .rank-tile.is-locked {
-  opacity: 0.78;
-  background: rgba(255, 255, 255, 0.72);
+  filter: brightness(0.76) saturate(0.92);
 }
 
 .rank-tile-current-tag {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 2px 7px;
+  top: 7px;
+  right: 7px;
+  z-index: 3;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #16C784;
   color: #ffffff;
-  font-size: 0.56rem;
+  font-size: 0.58rem;
   font-weight: 900;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  box-shadow: 0 2px 8px rgba(22, 199, 132, 0.45);
+}
+
+.rank-tile-stage {
+  position: relative;
+  width: 100%;
+  height: 106px;
+  display: grid;
+  place-items: center;
+}
+
+.rank-tile-aura {
+  position: absolute;
+  width: 92px;
+  height: 92px;
+  border-radius: 999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--rank-glow) 42%, transparent) 0%, transparent 70%);
+  filter: blur(10px);
+  pointer-events: none;
 }
 
 .rank-tile-thumb {
-  width: 68px;
-  height: 68px;
-  padding: 3px;
+  position: relative;
+  z-index: 2;
+  width: 104px;
+  height: 104px;
   object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px color-mix(in srgb, var(--rank-glow) 42%, transparent));
+}
+
+.rank-tile.is-current .rank-tile-thumb {
+  animation: rankHeroFloat 4.2s ease-in-out infinite;
+}
+
+.rank-tile-name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #FFFDF7;
+}
+
+.rank-tile-lvl {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--rank-glow);
 }
 
 .rank-tile-status-ico {

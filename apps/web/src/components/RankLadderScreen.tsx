@@ -6,6 +6,7 @@ import {
   getRankThumbUrl,
   type RankEntry,
 } from '../engine/ranks';
+import { getRankThemeColor } from '../engine/rankThemes';
 import { RankUpRevealModal } from './RankUpRevealModal';
 
 const TrophySvg: React.FC = () => (
@@ -116,10 +117,15 @@ export const RankLadderScreen: React.FC<{
         {/* 2-Column Split Body */}
         <div className="rank-body-split">
           {/* Left Hero Spotlight Card */}
-          <div className="rank-hero-panel">
+          <div
+            className="rank-hero-panel"
+            style={{ '--rank-glow': getRankThemeColor(current.level) } as React.CSSProperties}
+          >
             <div className="rank-hero-pill">CURRENT RANK</div>
 
-            <div className="rank-hero-badge-box">
+            <div className="rank-hero-stage">
+              <div className="rank-hero-aura" aria-hidden="true" />
+              <div className="rank-hero-pedestal" aria-hidden="true" />
               <img
                 src={getRankFullUrl(current)}
                 alt={current.name}
@@ -155,14 +161,16 @@ export const RankLadderScreen: React.FC<{
                 <img
                   src={getRankThumbUrl(next)}
                   alt={next.name}
-                  style={{ width: '48px', height: '48px', objectFit: 'contain', flexShrink: 0 }}
+                  className="rank-next-badge-img"
                 />
                 <div>
                   <div style={{ fontSize: '0.64rem', fontWeight: 800, letterSpacing: '0.08em', color: '#9BEFD0' }}>
                     NEXT RANK
                   </div>
                   <div style={{ fontSize: '0.92rem', fontWeight: 800 }}>{next.name}</div>
-                  <div style={{ fontSize: '0.74rem', color: 'rgba(255,255,255,0.78)' }}>Lv.{next.level}</div>
+                  <div style={{ fontSize: '0.74rem', color: getRankThemeColor(next.level), fontWeight: 800 }}>
+                    Lv.{next.level}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -194,27 +202,28 @@ export const RankLadderScreen: React.FC<{
                   const isCurrent = r.level === current.level;
                   const isCompleted = r.level < current.level;
                   const isLocked = r.level > playerLevel;
+                  const glowColor = getRankThemeColor(r.level);
                   return (
                     <button
                       key={r.level}
                       ref={isCurrent ? currentTileRef : undefined}
                       type="button"
+                      style={{ '--rank-glow': glowColor } as React.CSSProperties}
                       className={`rank-tile ${isCurrent ? 'is-current' : ''} ${isLocked ? 'is-locked' : ''}`}
                       onClick={() => setSelectedRank(r)}
                     >
                       {isCurrent && <span className="rank-tile-current-tag">CURRENT</span>}
-                      <img
-                        src={getRankThumbUrl(r)}
-                        alt={r.name}
-                        loading={isCurrent || r.level === next?.level ? 'eager' : 'lazy'}
-                        className="rank-tile-thumb"
-                      />
-                      <div style={{ fontSize: '0.8rem', fontWeight: 800, lineHeight: 1.15, color: '#12303A' }}>
-                        {r.name}
+                      <div className="rank-tile-stage">
+                        <div className="rank-tile-aura" aria-hidden="true" />
+                        <img
+                          src={getRankThumbUrl(r)}
+                          alt={r.name}
+                          loading={isCurrent || r.level === next?.level ? 'eager' : 'lazy'}
+                          className="rank-tile-thumb"
+                        />
                       </div>
-                      <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-                        Lv.{r.level}+
-                      </div>
+                      <div className="rank-tile-name">{r.name}</div>
+                      <div className="rank-tile-lvl">Lv.{r.level}+</div>
                       {isCompleted && (
                         <span className="rank-tile-status-ico" aria-label="Completed">
                           <CheckSvg />
