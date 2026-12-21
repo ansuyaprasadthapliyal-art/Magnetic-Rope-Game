@@ -78,6 +78,8 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     let wins = 0;
     let losses = 0;
 
+    const avatarUrl = info.picture ?? null;
+
     if (deps.sql) {
       try {
         const existing = (await deps.sql`
@@ -88,13 +90,20 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           userId = existing[0].id;
           username = existing[0].username;
           isNewUser = false;
-          await deps.sql`UPDATE users SET last_seen_at = NOW() WHERE id = ${userId}`;
+          await deps.sql`
+            UPDATE users
+            SET last_seen_at = NOW(),
+                avatar_url = COALESCE(${avatarUrl}, avatar_url)
+            WHERE id = ${userId}
+          `;
         } else {
           const uniqueName = `${username.slice(0, 20)}_${info.sub.slice(-4)}`;
           const inserted = (await deps.sql`
-            INSERT INTO users (username, auth_provider, provider_sub)
-            VALUES (${uniqueName}, 'GOOGLE', ${info.sub})
-            ON CONFLICT (auth_provider, provider_sub) DO UPDATE SET last_seen_at = NOW()
+            INSERT INTO users (username, auth_provider, provider_sub, avatar_url)
+            VALUES (${uniqueName}, 'GOOGLE', ${info.sub}, ${avatarUrl})
+            ON CONFLICT (auth_provider, provider_sub) DO UPDATE
+              SET last_seen_at = NOW(),
+                  avatar_url = COALESCE(${avatarUrl}, users.avatar_url)
             RETURNING id, username
           `) as Array<{ id: string; username: string }>;
           userId = inserted[0].id;

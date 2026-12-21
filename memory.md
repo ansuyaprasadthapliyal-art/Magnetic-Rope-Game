@@ -626,4 +626,17 @@
 - **Search Player UI (`apps/web/src/screens/TabScreens.tsx`):** Added `Search Player` button right below `Play With Friends` with `300ms` debounced search, loading/empty/error states, W/L + MMR rows, and `Invite` button.
 - **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`90/90`), and build PASS.
 - **Deploy:** Worker `786eb586-de16-405d-a266-14c720bcdffb`; Pages `https://95af5bd0.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
-- **Next:** Run `packages/database/migrations/002_player_search_trgm.sql` in Neon SQL Editor for the GIN trigram index (search already works via `ILIKE` right now), test live, and push to GitHub when ready.
+
+---
+
+## Player Search Profile Images & `RANKED_1V1` Pool Fix (Deployed December 21, 2026)
+- **Neon Migration (`packages/database/migrations/003_user_avatar_url.sql`):** Adds `avatar_url TEXT` to `users`.
+- **Auth (`apps/cf-ws/src/routes/auth.ts`):** Persists Google `info.picture` into `users.avatar_url` on sign-in/insert.
+- **Search API (`apps/cf-ws/src/routes/players.ts`):**
+  - Fixed `player_ratings` join from `'global'` → `'RANKED_1V1'` so real MMR/wins/losses show.
+  - Selects `u.avatar_url` (with backwards-compatible fallback if migration isn't applied yet, plus Redis `user:profile:<id>` fallback for previously signed-in users).
+  - Bumped Redis cache key to `search:players:v2:<norm>:<limit>`.
+- **UI (`apps/web/src/screens/TabScreens.tsx`):** Added `34px × 34px` circular avatars (`referrerPolicy="no-referrer"`, emerald ring) with initial-letter fallback on search result rows.
+- **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Worker `4533895e-16b1-4f4f-acdf-01b5c12db155`; Pages `https://8516290b.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** Run `ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;` in Neon SQL Editor, verify live, and push to GitHub when ready.

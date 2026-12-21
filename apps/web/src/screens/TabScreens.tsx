@@ -650,8 +650,9 @@ export const ProfileScreen: React.FC<{
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<
-    Array<{ id: string; username: string; mmr: number; wins: number; losses: number }>
+    Array<{ id: string; username: string; avatarUrl: string | null; mmr: number; wins: number; losses: number }>
   >([]);
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -677,9 +678,13 @@ export const ProfileScreen: React.FC<{
         );
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         const data = (await res.json()) as {
-          players?: Array<{ id: string; username: string; mmr: number; wins: number; losses: number }>;
+          players?: Array<{ id: string; username: string; avatarUrl?: string | null; mmr: number; wins: number; losses: number }>;
         };
-        setSearchResults(Array.isArray(data.players) ? data.players : []);
+        setSearchResults(
+          Array.isArray(data.players)
+            ? data.players.map((p) => ({ ...p, avatarUrl: p.avatarUrl ?? null }))
+            : []
+        );
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
         setSearchError('Search is temporarily unavailable. Please try again.');
@@ -1089,21 +1094,54 @@ export const ProfileScreen: React.FC<{
                             border: '1px solid rgba(11, 74, 62, 0.14)',
                           }}
                         >
-                          <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                             <div
                               style={{
-                                fontSize: '0.78rem',
-                                fontWeight: 800,
-                                color: 'var(--ink-dark)',
-                                whiteSpace: 'nowrap',
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: '50%',
                                 overflow: 'hidden',
-                                textOverflow: 'ellipsis',
+                                flexShrink: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                background: 'linear-gradient(135deg, #0D5C4E 0%, #16C784 100%)',
+                                border: '1.5px solid rgba(22, 199, 132, 0.55)',
+                                color: '#FFFFFF',
+                                fontWeight: 900,
+                                fontSize: '0.82rem',
                               }}
                             >
-                              {p.username}
+                              {p.avatarUrl && !failedAvatarIds[p.id] ? (
+                                <img
+                                  src={p.avatarUrl}
+                                  alt={p.username}
+                                  referrerPolicy="no-referrer"
+                                  loading="lazy"
+                                  onError={() =>
+                                    setFailedAvatarIds((prev) => ({ ...prev, [p.id]: true }))
+                                  }
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
+                              ) : (
+                                p.username.slice(0, 1).toUpperCase()
+                              )}
                             </div>
-                            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-                              {p.wins}W / {p.losses}L &bull; {p.mmr} MMR
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: '0.78rem',
+                                  fontWeight: 800,
+                                  color: 'var(--ink-dark)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {p.username}
+                              </div>
+                              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                                {p.wins}W / {p.losses}L &bull; {p.mmr} MMR
+                              </div>
                             </div>
                           </div>
                           <button
