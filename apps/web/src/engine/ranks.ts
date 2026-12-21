@@ -21,16 +21,33 @@ export const ALL_RANKS: readonly RankEntry[] = (ranksManifest.ranks as RankEntry
   .slice()
   .sort((a, b) => a.level - b.level);
 
+const RANK_ASSET_VERSION = 't2';
+const RANK_VIDEO_VERSION = 'w1';
+
+export interface RankVideoUrls {
+  webm: string;
+  mp4: string;
+}
+
 export function getRankThumbUrl(rank: RankEntry): string {
-  return `/assets/ranks/thumb/${rank.badgeFile}`;
+  return `/assets/ranks/thumb/${rank.badgeFile}?v=${RANK_ASSET_VERSION}`;
 }
 
 export function getRankFullUrl(rank: RankEntry): string {
-  return `/assets/ranks/full/${rank.badgeFile}`;
+  return `/assets/ranks/full/${rank.badgeFile}?v=${RANK_ASSET_VERSION}`;
 }
 
 export function getRankVideoUrl(rank: RankEntry): string | null {
-  return rank.hasVideo ? `/assets/ranks/videos/${rank.videoFile}` : null;
+  return rank.hasVideo ? `/assets/ranks/videos/${rank.videoFile}?v=${RANK_VIDEO_VERSION}` : null;
+}
+
+export function getRankVideoUrls(rank: RankEntry): RankVideoUrls | null {
+  if (!rank.hasVideo) return null;
+  const base = rank.videoFile.replace(/\.mp4$/i, '');
+  return {
+    webm: `/assets/ranks/videos/${base}.webm?v=${RANK_VIDEO_VERSION}`,
+    mp4: `/assets/ranks/videos/${base}.mp4?v=${RANK_VIDEO_VERSION}`,
+  };
 }
 
 /**

@@ -3467,8 +3467,9 @@ body::-webkit-scrollbar,
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(4, 22, 19, 0.88);
-  backdrop-filter: blur(10px);
+  background: rgba(3, 18, 16, 0.76);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3490,12 +3491,86 @@ body::-webkit-scrollbar,
   text-align: center;
 }
 
-.rank-reveal-video {
+.rank-reveal-fullscreen {
+  background: rgba(3, 16, 15, 0.68);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
+.rank-reveal-fs-content {
+  width: min(96vw, 600px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  color: #ffffff;
+}
+
+.rank-reveal-fs-stage {
+  position: relative;
+  width: min(92vw, 540px);
+  height: min(62dvh, 540px);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.rank-reveal-fs-poster {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.rank-reveal-fs-video {
+  position: relative;
+  z-index: 2;
   width: 100%;
-  max-height: 290px;
-  border-radius: 18px;
-  background: #041d19;
+  height: 100%;
+  max-width: 540px;
+  max-height: 540px;
+  border-radius: 24px;
   object-fit: contain;
+  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.58), 0 0 42px color-mix(in srgb, var(--rank-glow) 34%, transparent);
+}
+
+.rank-reveal-badge-under {
+  position: relative;
+  z-index: 2;
+  width: min(72vw, 290px);
+  height: min(72vw, 290px);
+  object-fit: contain;
+  filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 28px color-mix(in srgb, var(--rank-glow) 52%, transparent));
+}
+
+.rank-reveal-fs-title {
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.rank-reveal-fs-hint {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgba(224, 255, 244, 0.78);
+}
+
+.rank-reveal-fs-close {
+  margin-top: 2px;
+  padding: 10px 30px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(124, 255, 203, 0.45);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.92rem;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.rank-reveal-fs-close:hover {
+  background: rgba(22, 199, 132, 0.34);
 }
 
 @keyframes rankBadgeScaleGlow {

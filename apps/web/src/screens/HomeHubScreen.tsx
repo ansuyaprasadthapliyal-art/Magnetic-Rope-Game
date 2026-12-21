@@ -94,7 +94,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                     <img
                       src={getRankThumbUrl(rankInfo.current)}
                       alt=""
-                      style={{ width: '16px', height: '16px', objectFit: 'contain' }}
+                      style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
                     />
                     Lv. {progression.level} &bull; {rankInfo.current.name}
                   </span>
@@ -250,7 +250,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 <img
                   src={getRankThumbUrl(rankInfo.current)}
                   alt=""
-                  style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+                  style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
                 />
                 Lv. {progression.level} &bull; {rankInfo.current.name}
               </span>

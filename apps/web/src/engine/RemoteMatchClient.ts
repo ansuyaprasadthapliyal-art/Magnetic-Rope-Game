@@ -836,7 +836,9 @@ export class RemoteMatchClient {
     if (this.lastConnectionsSeen) params.set('sinceConnections', this.lastConnectionsSeen);
     if (this.lastRejoinSeen) params.set('sinceRejoin', this.lastRejoinSeen);
     if (this.lastStartSeen) params.set('sinceStart', this.lastStartSeen);
-    if (this.lastEmoteSyncKey) params.set('sinceEmote', this.lastEmoteSyncKey);
+    // Always send sinceEmote (even when empty "") so the server detects the
+    // very first emote sent after a match starts, ends, or forfeits.
+    params.set('sinceEmote', this.lastEmoteSyncKey);
 
     const requestStartedAt = Date.now();
     try {

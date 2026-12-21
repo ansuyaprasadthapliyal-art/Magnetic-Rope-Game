@@ -208,7 +208,7 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
                 <img
                   src={getRankThumbUrl(getCurrentRank(myLevel))}
                   alt=""
-                  style={{ width: '16px', height: '16px', objectFit: 'contain' }}
+                  style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))' }}
                 />
                 <span>{getCurrentRank(myLevel).name}</span>
               </div>

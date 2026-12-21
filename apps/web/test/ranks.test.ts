@@ -51,7 +51,7 @@ describe('41-Rank System (ranks.json)', () => {
     const next = getNextRank(95);
     expect(cur.name).toBe('Eternal Legend');
     expect(cur.hasVideo).toBe(true);
-    expect(getRankVideoUrl(cur)).toBe('/assets/ranks/videos/Lv095-Eternal-Legend.mp4');
+    expect(getRankVideoUrl(cur)).toBe('/assets/ranks/videos/Lv095-Eternal-Legend.mp4?v=w1');
     expect(next?.name).toBe('Cosmic Warlord');
     expect(next?.hasVideo).toBe(false);
     expect(getRankVideoUrl(next!)).toBeNull();

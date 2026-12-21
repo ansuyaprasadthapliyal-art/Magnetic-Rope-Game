@@ -4,6 +4,7 @@ import {
   getRankFullUrl,
   getRankProgress,
   getRankThumbUrl,
+  getRankVideoUrls,
   type RankEntry,
 } from '../engine/ranks';
 import { getRankThemeColor } from '../engine/rankThemes';
@@ -51,13 +52,6 @@ const LockSvg: React.FC = () => (
   </svg>
 );
 
-const PlaySvg: React.FC = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <circle cx="12" cy="12" r="10" fill="#ffffff" />
-    <path d="M10 8.5v7l6-3.5-6-3.5Z" fill="#0EA66C" />
-  </svg>
-);
-
 export const RankLadderScreen: React.FC<{
   playerLevel: number;
 }> = ({ playerLevel }) => {
@@ -69,6 +63,7 @@ export const RankLadderScreen: React.FC<{
   const [revealRank, setRevealRank] = useState<RankEntry | null>(null);
 
   // Preload only current + next rank thumbnails so initial open is instant.
+  // Silently prefetch only the current unlocked rank's tiny video (never all 18/41).
   useEffect(() => {
     const curImg = new Image();
     curImg.src = getRankThumbUrl(current);
@@ -76,6 +71,21 @@ export const RankLadderScreen: React.FC<{
       const nextImg = new Image();
       nextImg.src = getRankThumbUrl(next);
     }
+
+    const videoUrls = getRankVideoUrls(current);
+    if (!videoUrls) return;
+    const probe = document.createElement('video');
+    const prefersWebm = probe.canPlayType('video/webm; codecs="vp9"') !== '';
+    const href = prefersWebm ? videoUrls.webm : videoUrls.mp4;
+    const link = document.createElement('link');
+    link.rel = 'prefetch';
+    link.as = 'fetch';
+    link.href = href;
+    link.crossOrigin = 'anonymous';
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+    };
   }, [current, next]);
 
   // Auto-scroll the 41-rank grid to the player's current rank on open.
@@ -183,15 +193,6 @@ export const RankLadderScreen: React.FC<{
                 </div>
               </div>
             )}
-
-            <button
-              type="button"
-              className="rank-watch-btn"
-              onClick={() => setRevealRank(current)}
-            >
-              <PlaySvg />
-              <span>Watch Reveal</span>
-            </button>
           </div>
 
           {/* Right 3-Column Scrollable 41-Rank Grid */}
@@ -210,7 +211,13 @@ export const RankLadderScreen: React.FC<{
                       type="button"
                       style={{ '--rank-glow': glowColor } as React.CSSProperties}
                       className={`rank-tile ${isCurrent ? 'is-current' : ''} ${isLocked ? 'is-locked' : ''}`}
-                      onClick={() => setSelectedRank(r)}
+                      onClick={() => {
+                        if (isLocked) {
+                          setSelectedRank(r);
+                        } else {
+                          setRevealRank(r);
+                        }
+                      }}
                     >
                       {isCurrent && <span className="rank-tile-current-tag">CURRENT</span>}
                       <div className="rank-tile-stage">
@@ -256,7 +263,11 @@ export const RankLadderScreen: React.FC<{
           aria-label={selectedRank.name}
           onClick={() => setSelectedRank(null)}
         >
-          <div className="rank-reveal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="rank-reveal-card"
+            style={{ '--rank-glow': getRankThemeColor(selectedRank.level) } as React.CSSProperties}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="rank-hero-pill">
               {selectedRank.level === current.level
                 ? 'CURRENT RANK'
@@ -264,28 +275,18 @@ export const RankLadderScreen: React.FC<{
                   ? 'UNLOCKED'
                   : 'LOCKED'}
             </div>
-            <img
-              src={getRankFullUrl(selectedRank)}
-              alt={selectedRank.name}
-              style={{ width: '210px', height: '210px', objectFit: 'contain', padding: '8px' }}
-            />
+            <div className="rank-hero-stage" style={{ minHeight: '210px' }}>
+              <div className="rank-hero-aura" aria-hidden="true" />
+              <div className="rank-hero-pedestal" aria-hidden="true" />
+              <img
+                src={getRankFullUrl(selectedRank)}
+                alt={selectedRank.name}
+                className="rank-hero-badge-img"
+                style={{ maxWidth: '210px', height: '196px' }}
+              />
+            </div>
             <div className="rank-hero-title">{selectedRank.name}</div>
-            <div className="rank-hero-lvl-pill">Required: Lv.{selectedRank.level}+</div>
-
-            {selectedRank.hasVideo && (
-              <button
-                type="button"
-                className="rank-watch-btn"
-                onClick={() => {
-                  const target = selectedRank;
-                  setSelectedRank(null);
-                  setRevealRank(target);
-                }}
-              >
-                <PlaySvg />
-                <span>Watch Reveal</span>
-              </button>
-            )}
+            <div className="rank-hero-lvl-pill">Unlock at Lv.{selectedRank.level}+</div>
 
             <button
               type="button"
@@ -299,11 +300,11 @@ export const RankLadderScreen: React.FC<{
         </div>
       )}
 
-      {/* Full-Screen Video / Badge Reveal */}
+      {/* Full-Screen Blurred Video / Badge Reveal (Unlocked Ranks Only) */}
       {revealRank && (
         <RankUpRevealModal
           rank={revealRank}
-          headline={revealRank.level === current.level ? 'RANK REVEAL' : 'RANK PREVIEW'}
+          headline={revealRank.level === current.level ? 'CURRENT RANK' : 'UNLOCKED RANK'}
           onClose={() => setRevealRank(null)}
         />
       )}

@@ -655,7 +655,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       c.req.query('sinceConnections') === connectionMask &&
       c.req.query('sinceRejoin') === rejoinSyncKey &&
       c.req.query('sinceStart') === startSyncKey &&
-      (sinceEmote === undefined || sinceEmote === emoteSyncKey)
+      (sinceEmote === undefined ? emoteSyncKey === '' : sinceEmote === emoteSyncKey)
     ) {
       c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
       return c.body(null, 204);

@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { EmoteIcon } from './EmoteIcon';
 import { QUICK_EMOTES, type QuickEmoteId } from './quickChat';
 
@@ -10,31 +10,48 @@ interface QuickChatControlProps {
 
 export const QuickChatControl: React.FC<QuickChatControlProps> = ({ onSend, disabled, compact }) => {
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [open]);
 
+  const stickerSize = compact ? 36 : 42;
+
   return (
-    <div style={{ position: 'relative', pointerEvents: 'auto' }}>
+    <div ref={rootRef} style={{ position: 'relative', pointerEvents: 'auto' }}>
       {open && (
         <div
           className="parchment-card"
+          role="dialog"
+          aria-label="Emote picker"
           style={{
             position: 'absolute',
             right: 0,
-            bottom: compact ? '46px' : '56px',
-            padding: '8px',
+            bottom: compact ? '48px' : '58px',
+            padding: compact ? '8px' : '10px',
             display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: '8px',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gap: compact ? '6px' : '8px',
             zIndex: 30,
-            minWidth: compact ? '128px' : '150px',
+            width: compact ? 'min(88vw, 232px)' : '260px',
+            maxHeight: 'min(58vh, 300px)',
+            overflowY: 'auto',
+            borderRadius: '18px',
           }}
         >
           {QUICK_EMOTES.map((emote) => (
@@ -46,11 +63,17 @@ export const QuickChatControl: React.FC<QuickChatControlProps> = ({ onSend, disa
                 onSend(emote.id);
                 setOpen(false);
               }}
-              style={{ minWidth: 0, padding: compact ? '8px 6px' : '10px 8px', fontSize: compact ? '1rem' : '1.1rem', lineHeight: 1.1 }}
+              style={{
+                minWidth: 0,
+                padding: compact ? '4px' : '5px',
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: '12px',
+              }}
               aria-label={emote.label}
               title={emote.label}
             >
-              <EmoteIcon emoteId={emote.id} size={compact ? 24 : 28} />
+              <EmoteIcon emoteId={emote.id} size={stickerSize} />
             </button>
           ))}
         </div>
@@ -58,9 +81,11 @@ export const QuickChatControl: React.FC<QuickChatControlProps> = ({ onSend, disa
       <button
         type="button"
         className={compact ? 'bronze-pill' : 'btn-cream'}
-        style={compact
-          ? { width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', padding: 0 }
-          : { width: '74px', fontSize: '0.7rem', lineHeight: 1.15, padding: '8px 6px' }}
+        style={
+          compact
+            ? { width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', padding: 0 }
+            : { width: '74px', fontSize: '0.7rem', lineHeight: 1.15, padding: '8px 6px' }
+        }
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         aria-label="Quick chat"

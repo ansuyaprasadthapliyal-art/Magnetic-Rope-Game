@@ -1,0 +1,8 @@
+/assets/ranks/videos/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/ranks/thumb/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/ranks/full/*
+  Cache-Control: public, max-age=31536000, immutable

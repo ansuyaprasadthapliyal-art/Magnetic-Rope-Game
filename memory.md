@@ -522,4 +522,51 @@
   - Updated tactical rings for the stronger magnetic field (`76, 92, 108px`) and pre-filtered wildly unstable spots (`> 2.2×` breakaway threshold).
 - **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (`@mrg/physics` 14/14, `@mrg/shared` 14/14, `@mrg/server` 3/3, `@mrg/web` 90/90); `npm.cmd run build` PASS. Browser QA PASS at `1440×900` (all 6 items `214×48`, `14px` group gap), `820×1180` (all 6 tabs `102×58`), `390×844` (5 tabs `68.8×55`), and live `HARD` bot turn (`9/10` vs `9/10`, zero game errors).
 - **Deploy:** Worker `9ee5fae5-3bba-4b0f-b3bc-ac69759f81ad` (`https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev`); Pages `https://42b57b8d.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
-- **Next:** Play-test live on `https://magnetic-rope-game.pages.dev` (check sidebar on laptop/tablet/phone and `HARD` bot behavior).
+
+---
+
+## 16 Transparent Sticker Emotes (Deployed December 20, 2026)
+- **Assets (`apps/web/public/assets/emotes/*.webp`):** Added all 16 transparent `256×256` WebP stickers (`332 KB` total): `wave`, `thumbs_up`, `fire`, `oops`, `close_call`, `snap`, `nervous`, `shocked`, `trap`, `thinking`, `watch_out`, `facepalm`, `lol`, `gg_crown`, `rematch`, `love`.
+- **Frontend (`apps/web/src/components/`):**
+  - `quickChat.ts`: expanded `QuickEmoteId` and `QUICK_EMOTES` from 4 → 16 (legacy emoji normalization preserved).
+  - `EmoteIcon.tsx`: replaced inline SVGs with crisp lazy-loaded `<img>` stickers + drop shadow.
+  - `QuickChatControl.tsx`: upgraded popup picker to a responsive `4×4` scrollable sticker grid with tap-outside + Escape close.
+  - `QuickChatToast.tsx`: enlarged toast sticker display to `40px` (compact) / `48px` (desktop).
+- **Backend:** No changes needed — `match-do.ts` and `roomWs.ts` already relay any `emoteId` string up to 32 chars.
+- **Verification:** `npm.cmd --workspace @mrg/web run typecheck` PASS; `npm.cmd --workspace @mrg/web run test` PASS (90/90); `npm.cmd --workspace @mrg/web run build` PASS (16/16 emotes verified in `dist/assets/emotes/`).
+- **Deploy:** Cloudflare Pages `https://82b50e24.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Post-Match / Forfeit Quick Chat Fix (Deployed December 20, 2026)
+- **Root Cause:** After winning/losing/forfeiting (`lockFinishedMatch()` closes `relayWs`, and forfeit deletes `room:emote:{roomId}`), `RemoteMatchClient` omitted `sinceEmote` when `lastEmoteSyncKey === ''`, and `apps/cf-ws/src/routes/rooms.ts` treated `sinceEmote === undefined` as unchanged — returning `204` and silently hiding post-match emotes.
+- **Fix:**
+  - `apps/web/src/engine/RemoteMatchClient.ts`: always send `params.set('sinceEmote', this.lastEmoteSyncKey)`.
+  - `apps/cf-ws/src/routes/rooms.ts`: changed `sinceEmote` check to `(sinceEmote === undefined ? emoteSyncKey === '' : sinceEmote === emoteSyncKey)`.
+- **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Worker `be1c814b-586e-41fa-abee-64fad26803cb`; Pages `https://4a500ed5.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Transparent Rank Badge Cache-Bust & Modal Polish (Deployed December 20, 2026)
+- Verified all 41/41 `full/` and 41/41 `thumb/` WebP rank badges in `apps/web/public/assets/ranks/` have `alpha=True`.
+- **Changes:**
+  - `apps/web/src/engine/ranks.ts`: added `?v=t2` cache-busting query to `getRankThumbUrl` and `getRankFullUrl` so browsers/CDN drop any stale non-transparent cached images.
+  - Enlarged badges and added subtle drop-shadows on `HomeHubScreen.tsx` (`24px`), `TabScreens.tsx` (`24px`), `PrivateLobbyScreen.tsx` (`24px`), and `MatchResultScreen.tsx` (`26px`).
+  - Added dark radial glow aura + pedestal stage (`rank-hero-stage`) to the Rank Detail Modal (`RankLadderScreen.tsx`) and Rank-Up Reveal fallback (`RankUpRevealModal.tsx`).
+- **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Cloudflare Pages `https://ff8850e1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Fast Dual-Format 540p Rank Videos & Unlocked-Only Full-Screen Reveals (Deployed December 21, 2026)
+- **Assets (`apps/web/public/assets/ranks/videos/`):** Deleted all 18 old heavy MP4s (`81.39 MB`) and replaced with 36 optimized `540×540` files (`18` `.webm` + `18` `.mp4`, **`21.78 MB` combined**, **`~270–980 KB` per downloaded clip**).
+- **1-Year Immutable Caching (`apps/web/public/_headers`):** Added `Cache-Control: public, max-age=31536000, immutable` for `/assets/ranks/videos/*`, `/assets/ranks/thumb/*`, and `/assets/ranks/full/*`. Added `?v=w1` cache-busting and `getRankVideoUrls(rank)` in `apps/web/src/engine/ranks.ts`.
+- **Rank Reveal UX (`RankLadderScreen.tsx`, `RankUpRevealModal.tsx`, `styles.css`):**
+  - Removed both `"Watch Reveal"` buttons (Hero card & Detail Modal) and dropped unused `PlaySvg`.
+  - Clicking an **unlocked** rank (`r.level <= playerLevel`) opens `RankUpRevealModal` directly in full screen on a deep blurred/translucent frosted backdrop (`blur(24px) saturate(140%)`).
+  - Clicking a **locked** rank opens a badge-only locked preview modal (`Unlock at Lv.X`) with zero video/reveal trigger.
+  - Dual `<source>` (WebM VP9 primary → MP4 H.264 fallback), `preload="none"`, instant transparent badge cross-fade until `onPlaying` fires (zero black flash), buffer release on close, and silent idle prefetch for the **current unlocked rank only**.
+- **Verification:** `@mrg/web` typecheck, test (`90/90` including updated `ranks.test.ts`), and build PASS. Verified `dist/assets/ranks/videos/` (`webm=18, mp4=18, total=21.78 MB`) and `dist/_headers=True`.
+- **Deploy:** Cloudflare Pages `https://1d06797a.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`, uploaded `_headers`).
+- **Next:** Test unlocked-rank full-screen reveals & instant repeat playback on live site, then push to GitHub when ready.

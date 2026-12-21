@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getRankFullUrl, getRankVideoUrl, type RankEntry } from '../engine/ranks';
+import { getRankFullUrl, getRankVideoUrls, type RankEntry } from '../engine/ranks';
+import { getRankThemeColor } from '../engine/rankThemes';
 
 interface RankUpRevealModalProps {
   rank: RankEntry;
@@ -12,74 +13,104 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
   headline = 'RANK UP!',
   onClose,
 }) => {
-  const videoUrl = getRankVideoUrl(rank);
+  const videoUrls = getRankVideoUrls(rank);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const glowColor = getRankThemeColor(rank.level);
 
-  // Release video buffers cleanly on close/unmount so browser memory stays light.
+  // Start playback on demand and release video buffers cleanly on close/unmount.
   useEffect(() => {
     setVideoFailed(false);
+    setVideoReady(false);
     const vid = videoRef.current;
-    if (vid && videoUrl) {
+    if (vid && videoUrls) {
       vid.currentTime = 0;
       void vid.play().catch(() => {});
     }
     return () => {
       if (vid) {
         vid.pause();
+        const sources = vid.querySelectorAll('source');
+        sources.forEach((s) => s.removeAttribute('src'));
         vid.removeAttribute('src');
         vid.load();
       }
     };
-  }, [rank.level, videoUrl]);
+  }, [rank.level, videoUrls?.webm, videoUrls?.mp4]);
 
-  const showVideo = Boolean(videoUrl) && !videoFailed;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const showVideo = Boolean(videoUrls) && !videoFailed;
 
   return (
     <div
-      className="rank-reveal-backdrop"
+      className="rank-reveal-backdrop rank-reveal-fullscreen"
       role="dialog"
       aria-modal="true"
       aria-label={`${headline} ${rank.name}`}
+      style={{ '--rank-glow': glowColor } as React.CSSProperties}
       onClick={onClose}
     >
-      <div className="rank-reveal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="rank-reveal-fs-content" onClick={(e) => e.stopPropagation()}>
         <div className="rank-hero-pill">{headline}</div>
 
-        {showVideo ? (
-          <video
-            ref={videoRef}
-            className="rank-reveal-video"
-            src={videoUrl!}
-            poster={getRankFullUrl(rank)}
-            autoPlay
-            playsInline
-            muted
-            preload="auto"
-            onClick={onClose}
-            onError={() => setVideoFailed(true)}
-          />
-        ) : (
-          <img
-            src={getRankFullUrl(rank)}
-            alt={rank.name}
-            className="rank-reveal-badge-anim"
-          />
-        )}
+        <div className="rank-reveal-fs-stage" onClick={onClose}>
+          {/* Transparent badge displays instantly underneath while video streams (zero black flash). */}
+          <div
+            className="rank-reveal-fs-poster"
+            style={{
+              opacity: showVideo && videoReady ? 0 : 1,
+              transition: 'opacity 220ms ease',
+            }}
+          >
+            <div className="rank-hero-aura" aria-hidden="true" />
+            <div className="rank-hero-pedestal" aria-hidden="true" />
+            <img
+              src={getRankFullUrl(rank)}
+              alt={rank.name}
+              className={showVideo ? 'rank-reveal-badge-under' : 'rank-reveal-badge-anim'}
+            />
+          </div>
 
-        <div className="rank-hero-title">{rank.name}</div>
+          {showVideo && videoUrls && (
+            <video
+              ref={videoRef}
+              className="rank-reveal-fs-video"
+              poster={getRankFullUrl(rank)}
+              autoPlay
+              playsInline
+              muted
+              preload="none"
+              style={{
+                opacity: videoReady ? 1 : 0,
+                transition: 'opacity 220ms ease',
+              }}
+              onPlaying={() => setVideoReady(true)}
+              onError={() => setVideoFailed(true)}
+            >
+              <source src={videoUrls.webm} type="video/webm" />
+              <source src={videoUrls.mp4} type="video/mp4" />
+            </video>
+          )}
+        </div>
+
+        <div className="rank-hero-title rank-reveal-fs-title">{rank.name}</div>
         <div className="rank-hero-lvl-pill">Lv.{rank.level}</div>
 
         {showVideo && (
-          <div style={{ fontSize: '0.72rem', color: 'rgba(215, 255, 240, 0.75)' }}>
-            Tap video or Continue to skip
-          </div>
+          <div className="rank-reveal-fs-hint">Tap anywhere to close</div>
         )}
 
         <button
           type="button"
-          className="rank-watch-btn"
-          style={{ marginTop: '6px' }}
+          className="rank-reveal-fs-close"
           onClick={onClose}
         >
           Continue
