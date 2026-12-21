@@ -615,4 +615,15 @@
   - `apps/web/src/styles.css`: added `backface-visibility: hidden` on `.img-action-btn` and `.img-action-btn img`.
 - **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
 - **Deploy:** Cloudflare Pages `https://98a65dda.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
-- **Next:** Test tab switching on live site and push latest commits to GitHub when ready.
+
+---
+
+## Rounded Profile Internal Scroll & $0 Player Search (Deployed December 21, 2026)
+- **Rounded Profile Frame (`apps/web/src/styles.css`):** On desktop (`>= 861px`), locked `.profile-container` to `calc(100dvh - 36px)` with `overflow: hidden`, kept `.profile-card` rounded on all 4 corners, pinned `.profile-hero` at top (`flex-shrink: 0`), and made only `.profile-body-grid` scroll smoothly inside (`overflow-y: auto; scrollbar-width: none;`).
+- **Search Player API (Neon Postgres + `pg_trgm` + Redis cache — $0 extra):**
+  - `packages/database/migrations/002_player_search_trgm.sql`: enables `pg_trgm` + GIN index on `LOWER(username)`.
+  - `apps/cf-ws/src/routes/players.ts` (registered in `index.ts`): `GET /v1/players/search?q=<name>&limit=10` with 20s Upstash Redis caching (`search:players:<norm>:<limit>`), parameterized `ILIKE` query ranked by exact → prefix → MMR, graceful fallback when DB is offline.
+- **Search Player UI (`apps/web/src/screens/TabScreens.tsx`):** Added `Search Player` button right below `Play With Friends` with `300ms` debounced search, loading/empty/error states, W/L + MMR rows, and `Invite` button.
+- **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Worker `786eb586-de16-405d-a266-14c720bcdffb`; Pages `https://95af5bd0.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** Run `packages/database/migrations/002_player_search_trgm.sql` in Neon SQL Editor for the GIN trigram index (search already works via `ILIKE` right now), test live, and push to GitHub when ready.

@@ -2437,6 +2437,41 @@ body::-webkit-scrollbar,
   gap: 14px;
 }
 
+@media (min-width: 861px) {
+  .profile-container {
+    height: calc(100dvh - 36px);
+    max-height: calc(100dvh - 36px);
+    padding: 4px 16px;
+    overflow: hidden;
+  }
+
+  .profile-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .profile-hero {
+    flex-shrink: 0;
+  }
+
+  .profile-body-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    align-content: start;
+  }
+
+  .profile-body-grid::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
 .profile-card {
   background: linear-gradient(180deg, #FFFDF5 0%, #FBF5E4 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.92);

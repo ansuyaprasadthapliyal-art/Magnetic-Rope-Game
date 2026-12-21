@@ -1,7 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { BotDifficulty, SurfaceTheme } from '@mrg/physics';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
+
+const CF_WORKER_URL = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
+function getDefaultApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured) return configured.replace(/\/$/, '');
+  const hostname = window.location.hostname;
+  if (hostname.endsWith('.pages.dev')) return CF_WORKER_URL;
+  if (hostname === 'localhost' || hostname === '127.0.0.1') return 'http://localhost:3001';
+  return window.location.origin;
+}
 import {
   ACHIEVEMENTS_60,
   PROFILE_FEATURED_IDS,
@@ -637,7 +647,53 @@ export const ProfileScreen: React.FC<{
   const [nameSavedFlash, setNameSavedFlash] = useState(false);
   const [privacyAgreed, setPrivacyAgreed] = useState(true);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showPlayerSearch, setShowPlayerSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<
+    Array<{ id: string; username: string; mmr: number; wins: number; losses: number }>
+  >([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!showPlayerSearch) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchError(null);
+      setSearchLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError(null);
+      try {
+        const res = await fetch(
+          `${getDefaultApiBase()}/v1/players/search?q=${encodeURIComponent(trimmed)}&limit=8`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) throw new Error(`HTTP_${res.status}`);
+        const data = (await res.json()) as {
+          players?: Array<{ id: string; username: string; mmr: number; wins: number; losses: number }>;
+        };
+        setSearchResults(Array.isArray(data.players) ? data.players : []);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        setSearchError('Search is temporarily unavailable. Please try again.');
+        setSearchResults([]);
+      } finally {
+        setSearchLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [showPlayerSearch, searchQuery]);
 
   const ctx: AchievementCheckContext = {
     progression,
@@ -966,6 +1022,104 @@ export const ProfileScreen: React.FC<{
               >
                 🔗 Invite Friend to Room
               </button>
+              <button
+                type="button"
+                className="btn-cream"
+                style={{ width: '100%', padding: '9px 14px', fontSize: '0.8rem', borderRadius: '12px' }}
+                onClick={() => setShowPlayerSearch((v) => !v)}
+              >
+                {showPlayerSearch ? 'Hide Player Search' : 'Search Player'}
+              </button>
+
+              {showPlayerSearch && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    paddingTop: '4px',
+                    borderTop: '1px solid rgba(18, 48, 58, 0.1)',
+                  }}
+                >
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    maxLength={24}
+                    placeholder="Type username (min 2 chars)..."
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: '10px',
+                      border: '1.5px solid #D9C9A5',
+                      background: '#FFFDF7',
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      color: 'var(--ink-dark)',
+                    }}
+                  />
+                  {searchLoading && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
+                      Searching players...
+                    </div>
+                  )}
+                  {!searchLoading && searchError && (
+                    <div style={{ fontSize: '0.74rem', color: '#C53030', fontWeight: 700 }}>
+                      {searchError}
+                    </div>
+                  )}
+                  {!searchLoading && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
+                      No players found matching "{searchQuery.trim()}".
+                    </div>
+                  )}
+                  {!searchLoading && searchResults.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
+                      {searchResults.map((p) => (
+                        <div
+                          key={p.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            padding: '6px 10px',
+                            borderRadius: '10px',
+                            background: 'rgba(11, 74, 62, 0.06)',
+                            border: '1px solid rgba(11, 74, 62, 0.14)',
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: '0.78rem',
+                                fontWeight: 800,
+                                color: 'var(--ink-dark)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {p.username}
+                            </div>
+                            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                              {p.wins}W / {p.losses}L &bull; {p.mmr} MMR
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-emerald"
+                            style={{ padding: '5px 10px', fontSize: '0.7rem', borderRadius: '8px', flexShrink: 0 }}
+                            onClick={onInviteFriend}
+                          >
+                            Invite
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Daily Reward Banner */}

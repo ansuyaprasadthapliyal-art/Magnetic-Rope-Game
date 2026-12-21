@@ -4,6 +4,7 @@ import type { Env } from './env.js';
 import { registerWorkerAuthRoutes } from './routes/auth.js';
 import { registerWorkerHoneypotAndGuard } from './routes/honeypot.js';
 import { registerWorkerMatchmakingRoutes } from './routes/matchmaking.js';
+import { registerWorkerPlayerRoutes } from './routes/players.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
 import { registerWorkerRoomRoutes } from './routes/rooms.js';
 import { getRuntimeDeps } from './env.js';
@@ -65,6 +66,7 @@ registerWorkerHoneypotAndGuard(app);
 registerWorkerAuthRoutes(app);
 registerWorkerRoomRoutes(app);
 registerWorkerMatchmakingRoutes(app);
+registerWorkerPlayerRoutes(app);
 registerWorkerPuzzleRoutes(app);
 
 export default {
