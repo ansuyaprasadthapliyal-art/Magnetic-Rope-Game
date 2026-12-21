@@ -1974,6 +1974,8 @@ body::-webkit-scrollbar,
   background: transparent;
   border-radius: 0;
   overflow: visible;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 
@@ -1982,6 +1984,8 @@ body::-webkit-scrollbar,
   width: 100%;
   height: auto;
   object-fit: contain;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   user-select: none;
   pointer-events: none;
 }
@@ -3117,6 +3121,58 @@ body::-webkit-scrollbar,
   padding: 8px 16px 40px;
 }
 
+@media (min-width: 861px) {
+  .rank-container {
+    height: calc(100dvh - 36px);
+    max-height: calc(100dvh - 36px);
+    padding: 4px 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .rank-shell-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 14px 18px !important;
+    gap: 10px !important;
+    overflow: hidden;
+  }
+
+  .rank-body-split {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .rank-hero-panel {
+    padding: 14px 14px 12px !important;
+    gap: 6px !important;
+    min-height: 0;
+  }
+
+  .rank-hero-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto !important;
+  }
+
+  .rank-hero-badge-img {
+    height: 100% !important;
+    max-height: 196px;
+  }
+
+  .rank-grid-wrap {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .rank-grid-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+  }
+}
+
 .rank-shell-card {
   background: linear-gradient(180deg, #FFFDF5 0%, #FBF5E4 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.94);
@@ -3492,25 +3548,61 @@ body::-webkit-scrollbar,
 }
 
 .rank-reveal-fullscreen {
-  background: rgba(3, 16, 15, 0.68);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  z-index: 9999;
+  padding: 0;
+  background: #020304;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.rank-reveal-x-btn {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top, 18px));
+  right: max(18px, env(safe-area-inset-right, 18px));
+  z-index: 10001;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.rank-reveal-x-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .rank-reveal-fs-content {
-  width: min(96vw, 600px);
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  padding: max(16px, env(safe-area-inset-top, 16px)) 16px max(18px, env(safe-area-inset-bottom, 18px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 8px;
   text-align: center;
   color: #ffffff;
 }
 
+.rank-reveal-fs-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2px;
+}
+
 .rank-reveal-fs-stage {
   position: relative;
-  width: min(92vw, 540px);
-  height: min(62dvh, 540px);
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -3527,50 +3619,63 @@ body::-webkit-scrollbar,
 .rank-reveal-fs-video {
   position: relative;
   z-index: 2;
-  width: 100%;
+  max-width: min(92vw, 560px);
+  max-height: 100%;
+  width: auto;
   height: 100%;
-  max-width: 540px;
-  max-height: 540px;
-  border-radius: 24px;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
   object-fit: contain;
-  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.58), 0 0 42px color-mix(in srgb, var(--rank-glow) 34%, transparent);
+  -webkit-mask-image: radial-gradient(ellipse 62% 62% at 50% 50%, #000 45%, transparent 94%);
+  mask-image: radial-gradient(ellipse 62% 62% at 50% 50%, #000 45%, transparent 94%);
 }
 
 .rank-reveal-badge-under {
   position: relative;
   z-index: 2;
-  width: min(72vw, 290px);
-  height: min(72vw, 290px);
+  width: auto;
+  height: min(76%, 300px);
+  max-width: min(72vw, 300px);
   object-fit: contain;
   filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 28px color-mix(in srgb, var(--rank-glow) 52%, transparent));
 }
 
+.rank-reveal-fs-bottom {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 2px;
+  position: relative;
+  z-index: 5;
+}
+
 .rank-reveal-fs-title {
-  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
 }
 
 .rank-reveal-fs-hint {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  color: rgba(224, 255, 244, 0.78);
+  color: rgba(224, 255, 244, 0.62);
 }
 
 .rank-reveal-fs-close {
   margin-top: 2px;
-  padding: 10px 30px;
+  padding: 10px 34px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1.5px solid rgba(124, 255, 203, 0.45);
+  background: rgba(22, 199, 132, 0.22);
+  border: 1.5px solid rgba(124, 255, 203, 0.55);
   color: #ffffff;
   font-weight: 800;
   font-size: 0.92rem;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 }
 
 .rank-reveal-fs-close:hover {
-  background: rgba(22, 199, 132, 0.34);
+  background: rgba(22, 199, 132, 0.42);
 }
 
 @keyframes rankBadgeScaleGlow {

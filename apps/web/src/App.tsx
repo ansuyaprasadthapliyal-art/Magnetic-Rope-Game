@@ -208,6 +208,12 @@ export const App: React.FC = () => {
   const botRequestSeqRef = useRef(0);
   const botRequestKeyRef = useRef<string | null>(null);
   const botRequestTimerRef = useRef<number | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  // Reset hub scroll position on every tab switch so Home always opens cleanly at the top.
+  useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [activeTab]);
 
   if (!remoteClientRef.current) {
     remoteClientRef.current = new RemoteMatchClient(getDefaultApiBase());
@@ -1800,8 +1806,15 @@ export const App: React.FC = () => {
         onExit={() => setShowIntro(true)}
       />
 
-      <main className={activeTab === 'PLAY' ? 'mrg-main' : 'mrg-main mrg-main--tab'}>
-        {activeTab === 'PLAY' && (
+      <main
+        ref={mainRef}
+        className={activeTab === 'PLAY' ? 'mrg-main' : 'mrg-main mrg-main--tab'}
+      >
+        {/* Keep Home mounted so returning from any tab is instant with zero flicker or image re-decode. */}
+        <div
+          style={{ display: activeTab === 'PLAY' ? 'contents' : 'none' }}
+          aria-hidden={activeTab !== 'PLAY'}
+        >
           <HomeHubScreen
             playerName={playerName}
             avatarUrl={authUser?.avatarUrl}
@@ -1842,7 +1855,7 @@ export const App: React.FC = () => {
             onOpenProfile={() => setActiveTab('PROFILE')}
             statusMessage={hubStatus}
           />
-        )}
+        </div>
 
         {activeTab === 'ROOMS' && (
           remoteSnap && remoteSnap.phase === 'LOBBY' ? (

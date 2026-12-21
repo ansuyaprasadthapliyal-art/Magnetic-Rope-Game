@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getRankFullUrl, getRankVideoUrls, type RankEntry } from '../engine/ranks';
 import { getRankThemeColor } from '../engine/rankThemes';
 
@@ -49,7 +50,7 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
 
   const showVideo = Boolean(videoUrls) && !videoFailed;
 
-  return (
+  const modalContent = (
     <div
       className="rank-reveal-backdrop rank-reveal-fullscreen"
       role="dialog"
@@ -58,10 +59,26 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
       style={{ '--rank-glow': glowColor } as React.CSSProperties}
       onClick={onClose}
     >
-      <div className="rank-reveal-fs-content" onClick={(e) => e.stopPropagation()}>
-        <div className="rank-hero-pill">{headline}</div>
+      <button
+        type="button"
+        className="rank-reveal-x-btn"
+        aria-label="Close reveal"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
 
-        <div className="rank-reveal-fs-stage" onClick={onClose}>
+      <div className="rank-reveal-fs-content" onClick={onClose}>
+        <div className="rank-reveal-fs-top">
+          <div className="rank-hero-pill">{headline}</div>
+        </div>
+
+        <div className="rank-reveal-fs-stage">
           {/* Transparent badge displays instantly underneath while video streams (zero black flash). */}
           <div
             className="rank-reveal-fs-poster"
@@ -101,21 +118,31 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
           )}
         </div>
 
-        <div className="rank-hero-title rank-reveal-fs-title">{rank.name}</div>
-        <div className="rank-hero-lvl-pill">Lv.{rank.level}</div>
-
-        {showVideo && (
-          <div className="rank-reveal-fs-hint">Tap anywhere to close</div>
-        )}
-
-        <button
-          type="button"
-          className="rank-reveal-fs-close"
-          onClick={onClose}
-        >
-          Continue
-        </button>
+        <div className="rank-reveal-fs-bottom">
+          {showVideo ? (
+            <div className="rank-reveal-fs-hint">Tap anywhere to close</div>
+          ) : (
+            <>
+              <div className="rank-hero-title rank-reveal-fs-title">{rank.name}</div>
+              <div className="rank-hero-lvl-pill">Lv.{rank.level}</div>
+              <button
+                type="button"
+                className="rank-reveal-fs-close"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }}
+              >
+                Continue
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

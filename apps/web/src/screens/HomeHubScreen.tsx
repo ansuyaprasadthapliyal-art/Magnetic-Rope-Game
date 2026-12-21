@@ -151,7 +151,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             aria-label="Play Online — Challenge players worldwide"
             onClick={() => onStartQuickMatch(false)}
           >
-            <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" />
+            <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" loading="eager" decoding="async" />
           </button>
         </section>
 
@@ -163,7 +163,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               aria-label="Local Play — Play with friends nearby"
               onClick={onOpenOfflineSetup}
             >
-              <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" />
+              <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" loading="eager" decoding="async" />
             </button>
 
             <button
@@ -172,7 +172,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               aria-label="Private Room — Create or join with code"
               onClick={() => setShowJoinModal(true)}
             >
-              <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" />
+              <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" loading="eager" decoding="async" />
             </button>
           </div>
 
@@ -337,7 +337,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               aria-label="Play Online — Challenge players worldwide"
               onClick={() => onStartQuickMatch(false)}
             >
-              <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" />
+              <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" loading="eager" decoding="async" />
             </button>
 
             <div className="hub-tiles">
@@ -347,7 +347,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 aria-label="Local Play — Play with friends nearby"
                 onClick={onQuickStartPassAndPlay}
               >
-                <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" />
+                <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" loading="eager" decoding="async" />
               </button>
 
               <button
@@ -356,7 +356,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 aria-label="Private Room — Create or join with code"
                 onClick={() => setShowJoinModal(true)}
               >
-                <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" />
+                <img src="/assets/private-room-card.webp" alt="Private Room — Create or join with code" loading="eager" decoding="async" />
               </button>
             </div>
 

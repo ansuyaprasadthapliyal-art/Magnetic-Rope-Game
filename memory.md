@@ -569,4 +569,50 @@
   - Dual `<source>` (WebM VP9 primary → MP4 H.264 fallback), `preload="none"`, instant transparent badge cross-fade until `onPlaying` fires (zero black flash), buffer release on close, and silent idle prefetch for the **current unlocked rank only**.
 - **Verification:** `@mrg/web` typecheck, test (`90/90` including updated `ranks.test.ts`), and build PASS. Verified `dist/assets/ranks/videos/` (`webm=18, mp4=18, total=21.78 MB`) and `dist/_headers=True`.
 - **Deploy:** Cloudflare Pages `https://1d06797a.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`, uploaded `_headers`).
-- **Next:** Test unlocked-rank full-screen reveals & instant repeat playback on live site, then push to GitHub when ready.
+
+---
+
+## Seamless Full-Screen Rank Reveal Portal Fix (Deployed December 21, 2026)
+- **Root Causes:**
+  1. `RankUpRevealModal` rendered inside `<main>`, so the left `.dosely-side` sidebar remained visible behind it.
+  2. Fixed `540px` stage height overflowed shorter laptop viewports, pushing title/`Lv.X`/`Continue` right on top of the video.
+  3. `border-radius: 24px` + `box-shadow` on `.rank-reveal-fs-video` stood out as a rounded square box over the lighter blurred backdrop.
+- **Changes (`apps/web/src/components/RankUpRevealModal.tsx`, `apps/web/src/styles.css`):**
+  - Wrapped modal in `createPortal(..., document.body)` with `z-index: 9999` so it covers 100% of the screen including the sidebar.
+  - Replaced blurred backdrop with a matching seamless dark radial gradient (`#051614` + rank glow → `#020607`).
+  - Removed `border-radius`/`box-shadow` on `.rank-reveal-fs-video` and applied a soft radial vignette mask (`radial-gradient(ellipse 68% 68% at 50% 50%, #000 54%, transparent 98%)`) so video edges melt invisibly into the background.
+  - Switched `.rank-reveal-fs-content` to `height: 100dvh; overflow: hidden;` with `flex-shrink: 0` top/bottom strips and `flex: 1 1 auto; min-height: 0;` video stage so text/buttons can never overlap the video at any screen height.
+- **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Cloudflare Pages `https://92821abc.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Rank Ladder One-Page Fit & Clean Video Reveal (Deployed December 21, 2026)
+- **One-Page Cream Card Fit (`apps/web/src/styles.css`):** On desktop (`>= 861px`), locked `.rank-container` to `calc(100dvh - 36px)` with `overflow: hidden`, made `.rank-shell-card` / `.rank-body-split` / `.rank-hero-panel` / `.rank-hero-stage` flex cleanly inside one laptop screen, and set `.rank-grid-scroll` to `flex: 1; min-height: 0; max-height: none;` so **only the 41-rank grid scrolls**.
+- **Clean Video Reveal (`apps/web/src/components/RankUpRevealModal.tsx`, `styles.css`):**
+  - Removed duplicate HTML `rank.name`, `Lv.X`, and `Continue` button during video playback because the reveal videos already have title/`Lv.` text baked in.
+  - Added a clean top-right translucent `✕` close button (`rank-reveal-x-btn`), kept tap-anywhere/Escape close, and switched backdrop to pure deep black (`#020304`) with a softer vignette mask (`ellipse 62% 62% at 50% 50%, #000 45%, transparent 94%`).
+  - Kept HTML title/`Lv.X`/`Continue` only on the badge-only fallback (`!showVideo`).
+- **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Cloudflare Pages `https://e61753fc.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Locked Rank Toast (No Modal Popup) (Deployed December 21, 2026)
+- **Changes (`apps/web/src/components/RankLadderScreen.tsx`):**
+  - Removed the `selectedRank` state and green locked-rank popup modal.
+  - Tapping a locked rank now shows a sleek top-center floating toast pill (`.hub-toast-pill` via `createPortal(..., document.body)` with `LockSvg`): `Reach Lv.X to unlock <Name> (N levels to go)`, auto-dismissing after 2.4s.
+  - Unlocked ranks continue to open the seamless full-screen reveal video directly.
+- **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Cloudflare Pages `https://98490a74.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Home Tab Transition Glitch Fix (Deployed December 21, 2026)
+- **Changes:**
+  - `apps/web/src/App.tsx`: added `mainRef` to `<main>` and reset `scrollTop = 0` on every `activeTab` change; kept `<HomeHubScreen />` mounted using `display: contents` / `display: none` so returning to Home is instant (zero unmount/remount or image re-decode).
+  - `apps/web/src/screens/HomeHubScreen.tsx`: added `loading="eager" decoding="async"` to the 3 action WebP images (`play-online-btn.webp`, `local-play-card.webp`, `private-room-card.webp`).
+  - `apps/web/src/styles.css`: added `backface-visibility: hidden` on `.img-action-btn` and `.img-action-btn img`.
+- **Verification:** `@mrg/web` typecheck, test (`90/90`), and build PASS.
+- **Deploy:** Cloudflare Pages `https://98a65dda.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** Test tab switching on live site and push latest commits to GitHub when ready.

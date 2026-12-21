@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ALL_RANKS,
   getRankFullUrl,
@@ -59,8 +60,27 @@ export const RankLadderScreen: React.FC<{
   const { current, next, levelsRemaining, progressPct, isMaxRank } = progress;
 
   const currentTileRef = useRef<HTMLButtonElement | null>(null);
-  const [selectedRank, setSelectedRank] = useState<RankEntry | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [lockedToast, setLockedToast] = useState<string | null>(null);
   const [revealRank, setRevealRank] = useState<RankEntry | null>(null);
+
+  const showLockedMessage = (rank: RankEntry) => {
+    const levelsAway = Math.max(1, rank.level - playerLevel);
+    setLockedToast(
+      `Reach Lv.${rank.level} to unlock ${rank.name} (${levelsAway} level${levelsAway === 1 ? '' : 's'} to go)`
+    );
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setLockedToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Preload only current + next rank thumbnails so initial open is instant.
   // Silently prefetch only the current unlocked rank's tiny video (never all 18/41).
@@ -213,7 +233,7 @@ export const RankLadderScreen: React.FC<{
                       className={`rank-tile ${isCurrent ? 'is-current' : ''} ${isLocked ? 'is-locked' : ''}`}
                       onClick={() => {
                         if (isLocked) {
-                          setSelectedRank(r);
+                          showLockedMessage(r);
                         } else {
                           setRevealRank(r);
                         }
@@ -254,51 +274,26 @@ export const RankLadderScreen: React.FC<{
         </div>
       </div>
 
-      {/* Rank Detail Modal */}
-      {selectedRank && (
-        <div
-          className="rank-reveal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedRank.name}
-          onClick={() => setSelectedRank(null)}
-        >
+      {/* Floating unlock toast for locked ranks (no modal popup) */}
+      {lockedToast &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="rank-reveal-card"
-            style={{ '--rank-glow': getRankThemeColor(selectedRank.level) } as React.CSSProperties}
-            onClick={(e) => e.stopPropagation()}
+            className="hub-toast-pill"
+            role="status"
+            aria-live="polite"
+            style={{
+              zIndex: 9998,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
           >
-            <div className="rank-hero-pill">
-              {selectedRank.level === current.level
-                ? 'CURRENT RANK'
-                : selectedRank.level < current.level
-                  ? 'UNLOCKED'
-                  : 'LOCKED'}
-            </div>
-            <div className="rank-hero-stage" style={{ minHeight: '210px' }}>
-              <div className="rank-hero-aura" aria-hidden="true" />
-              <div className="rank-hero-pedestal" aria-hidden="true" />
-              <img
-                src={getRankFullUrl(selectedRank)}
-                alt={selectedRank.name}
-                className="rank-hero-badge-img"
-                style={{ maxWidth: '210px', height: '196px' }}
-              />
-            </div>
-            <div className="rank-hero-title">{selectedRank.name}</div>
-            <div className="rank-hero-lvl-pill">Unlock at Lv.{selectedRank.level}+</div>
-
-            <button
-              type="button"
-              className="btn-cream"
-              style={{ width: '100%', marginTop: '4px' }}
-              onClick={() => setSelectedRank(null)}
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
+            <LockSvg />
+            <span>{lockedToast}</span>
+          </div>,
+          document.body
+        )}
 
       {/* Full-Screen Blurred Video / Badge Reveal (Unlocked Ranks Only) */}
       {revealRank && (
