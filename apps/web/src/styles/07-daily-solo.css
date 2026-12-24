@@ -1,0 +1,300 @@
+/* Mockup-Exact Daily Tasks & Solo */
+.solo-container {
+  width: min(100%, 1040px);
+  margin: 0 auto;
+  padding: 8px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.solo-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.solo-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 253, 245, 0.96) 0%, rgba(244, 236, 214, 0.95) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 16px rgba(8, 36, 30, 0.16);
+  color: #12303A;
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+.solo-plus-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #16C784;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.82rem;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.solo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.solo-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.solo-card {
+  background: linear-gradient(180deg, #FFFDF5 0%, #FBF5E4 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: 0 14px 32px rgba(8, 36, 30, 0.2), inset 0 1px 0 #ffffff;
+  color: var(--ink-dark);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.solo-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.solo-streak-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.solo-day-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.solo-step-track {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.solo-step-line {
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  right: -4px;
+  height: 3px;
+  transform: translateY(-50%);
+  background: #DFD5BC;
+  z-index: 0;
+}
+
+.solo-step-line.is-done {
+  background: #16C784;
+}
+
+.solo-step-dot {
+  position: relative;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #E2DAC4;
+  color: #6B7280;
+  font-size: 0.65rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+.solo-step-dot.is-done {
+  background: #16C784;
+  color: #ffffff;
+}
+
+.solo-today-pill {
+  position: relative;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #16C784;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  box-shadow: 0 3px 8px rgba(22, 199, 132, 0.35);
+}
+
+.solo-day-tile {
+  width: 100%;
+  border-radius: 14px;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: #F4EFE1;
+  border: 1px solid #E2D9C2;
+  text-align: center;
+}
+
+.solo-day-tile.is-today {
+  background: #FFFFFF;
+  border: 2px solid #16C784;
+  box-shadow: 0 6px 18px rgba(22, 199, 132, 0.24);
+}
+
+.solo-day-tile.is-future {
+  opacity: 0.78;
+}
+
+.solo-day-tile.is-d7 {
+  background: linear-gradient(180deg, #FFF7DF 0%, #FFEBB5 100%);
+  border-color: rgba(232, 137, 12, 0.45);
+}
+
+.solo-task-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  border: 1px solid rgba(18, 48, 58, 0.09);
+  box-shadow: 0 2px 8px rgba(18, 48, 58, 0.04);
+}
+
+.solo-task-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.solo-task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.solo-task-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.solo-task-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: #EAE2CE;
+  overflow: hidden;
+}
+
+.solo-task-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16C784 0%, #0EA86E 100%);
+}
+
+.solo-reward-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.solo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.solo-chip--gold { background: #FFF0C2; color: #7C4A03; }
+.solo-chip--gem { background: #DDF0FF; color: #104A7A; }
+.solo-chip--xp { background: #EDE5FF; color: #4C2889; }
+
+.solo-puzzle-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.solo-puzzle-img {
+  width: 112px;
+  height: 86px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(18, 48, 58, 0.12);
+}
+
+@media (max-width: 860px) {
+  .solo-container {
+    padding-bottom: 120px;
+  }
+
+  .solo-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .solo-task-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .solo-streak-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .solo-card {
+    padding: 14px;
+  }
+
+  .solo-task-main {
+    flex: 1 1 calc(100% - 54px);
+  }
+
+  .solo-reward-pills {
+    flex: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .dosely-desktop-only {
+    display: none !important;
+  }
+}
+

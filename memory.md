@@ -784,4 +784,12 @@
   - `apps/cf-ws/src/routes/honeypot.ts`: extended sliding-window rate limits and shadow-decoy guard to `/v1/players` and `/v1/invites`, plus security headers on protected API responses.
 - **Verification:** `@mrg/physics` build PASS; `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`102/102`), and build PASS (`dist/assets/index-DQmvva_V.js`).
 - **Deploy:** Worker `932ef8b8-50b7-475c-8a32-0e6ae5270912`; Pages `https://5503a2c1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`, uploaded `_headers`).
-- **Next:** Optional Private Cloudflare R2 Asset Vault (move `ranks/videos`, `ranks/full`, `magnets`, `emotes` behind HMAC-signed URLs) and optional external `BaaRai/ARTEX` Docker pentest run (outside this repo).
+
+---
+
+## Phase D (Slice 2) — Modular CSS Architecture (Pushed December 24, 2026)
+- Split `apps/web/src/styles.css` (`3,752` lines) into 8 ordered modules under `apps/web/src/styles/`: `01-base-nav.css`, `02-home.css`, `03-match-shared.css`, `04-dosely-sidebar.css`, `05-result-intro.css`, `06-profile.css`, `07-daily-solo.css`, `08-ranks.css`.
+- `apps/web/src/styles.css` is now 8 `@import` lines preserving 100% identical cascade order.
+- **Verification:** `@mrg/web` typecheck, test (`102/102`), and build PASS — emitted CSS bundle is **byte-for-byte identical** (`dist/assets/index-izdLp8ic.css`, `55.20 kB`, gzip `11.71 kB`).
+- **Decision:** Skipped Cloudflare R2 Private Asset Vault to stay 100% card-free / `$0` extra (Cloudflare R2 prompts for a payment method on file).
+- **Next:** Phase D Slice 3 (extract hooks from `App.tsx`: `useBotWorker`, `useInvites`, etc.) or final live 2-device QA.
