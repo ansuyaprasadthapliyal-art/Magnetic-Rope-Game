@@ -758,4 +758,10 @@
 ## Phase E — GitHub Actions CI (Implemented December 24, 2026)
 - **New `.github/workflows/ci.yml`:** Runs on every push/PR to `main` (Node 22, npm cache, concurrency cancel-in-progress): `npm ci` → `npm run build` → `npm run typecheck` → `npm test` (`$0` free tier).
 - **Local Verification:** Full CI pipeline PASS across all 6 workspaces (`@mrg/physics` 14/14, `@mrg/shared` 14/14, `@mrg/server` 3/3, `@mrg/web` 102/102 = **133/133 tests**).
-- **Next:** Phase D (incremental split of `App.tsx`, `styles.css`, and `TabScreens.tsx`) → Phase F (`HARD` bot benchmark & iterative deepening).
+
+---
+
+## Phase D (Slice 1) — Split `TabScreens.tsx` into Focused Modules (Pushed December 24, 2026)
+- Split the `1,322`-line `apps/web/src/screens/TabScreens.tsx` into 4 dedicated files (`SoloScreen.tsx`, `AchievementsScreen.tsx`, `CollectionScreen.tsx`, `ProfileScreen.tsx`) with `TabScreens.tsx` kept as a 4-line re-export barrel so lazy imports stay unchanged.
+- **Verification:** `@mrg/web` typecheck, test (`102/102`), and build PASS (`TabScreens-DpIiQlyM.js`).
+- **Next:** Phase D Slice 2 (split `App.tsx` hooks / `styles.css` modules) or Phase F (`HARD` bot benchmark & iterative deepening).
