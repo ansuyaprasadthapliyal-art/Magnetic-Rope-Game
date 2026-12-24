@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { PlayerSlot } from '@mrg/shared';
 import { QuickChatControl } from './QuickChatControl';
 import { QuickChatToast } from './QuickChatToast';
@@ -10,6 +10,9 @@ interface ActiveMatchHUDProps {
   totalMagnets: number;
   turnLabel: string;
   timerSec?: number | null;
+  /** When set, the HUD counts down itself so the whole app does not re-render each second. */
+  timerDeadlineMs?: number | null;
+  getServerNowMs?: () => number;
   turnPaused?: boolean;
   isMyTurn?: boolean;
   rejoinCountdownSec?: number | null;
@@ -37,6 +40,8 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
   totalMagnets,
   turnLabel,
   timerSec,
+  timerDeadlineMs,
+  getServerNowMs,
   turnPaused = false,
   isMyTurn = true,
   rejoinCountdownSec = null,
@@ -54,6 +59,23 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
 }) => {
   const p1 = players[0];
   const p2 = players[1];
+
+  // Countdown lives here (not in App) so a ticking clock re-renders this small
+  // component instead of the whole match tree.
+  const [deadlineSec, setDeadlineSec] = useState<number | null>(null);
+  useEffect(() => {
+    if (timerDeadlineMs === null || timerDeadlineMs === undefined || !getServerNowMs) {
+      setDeadlineSec(null);
+      return;
+    }
+    const tick = () =>
+      setDeadlineSec(Math.max(0, Math.ceil((timerDeadlineMs - getServerNowMs()) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [timerDeadlineMs, getServerNowMs]);
+  const effectiveTimerSec =
+    timerDeadlineMs !== null && timerDeadlineMs !== undefined ? deadlineSec : timerSec;
 
   return (
     <>
@@ -122,8 +144,8 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
             {turnLabel}{' '}
             {turnPaused
               ? '⏸ PAUSED'
-              : timerSec !== null && timerSec !== undefined
-                ? `⏱ ${timerSec}`
+              : effectiveTimerSec !== null && effectiveTimerSec !== undefined
+                ? `⏱ ${effectiveTimerSec}`
                 : ''}
           </div>
 
@@ -337,7 +359,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
         </div>
       )}
 
-      {typeof timerSec === 'number' && timerSec > 0 && timerSec <= 5 && !turnPaused && isMyTurn && (
+      {typeof effectiveTimerSec === 'number' && effectiveTimerSec > 0 && effectiveTimerSec <= 5 && !turnPaused && isMyTurn && (
         <div
           role="status"
           aria-live="polite"
@@ -362,7 +384,7 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
             pointerEvents: 'none',
           }}
         >
-          Place a magnet now! Otherwise 1 magnet will auto-drop in {timerSec}s.
+          Place a magnet now! Otherwise 1 magnet will auto-drop in {effectiveTimerSec}s.
         </div>
       )}
 

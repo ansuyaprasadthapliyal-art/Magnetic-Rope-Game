@@ -1,4 +1,5 @@
-const CACHE_VERSION = 'mrg-pwa-v6';
+const CACHE_VERSION = 'mrg-pwa-v7';
+const MAX_RUNTIME_ENTRIES = 80;
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -34,6 +35,21 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// Large media (rank badges ~25 MB, rank videos ~22 MB, hero loops) is left to
+// the HTTP cache: copying it into the SW cache would grow without bound.
+function shouldRuntimeCache(url) {
+  if (url.pathname.startsWith('/assets/ranks/')) return false;
+  return !/\.(mp4|webm|mov|m4v)$/i.test(url.pathname);
+}
+
+async function trimRuntimeCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MAX_RUNTIME_ENTRIES) return;
+  await Promise.all(
+    keys.slice(0, keys.length - MAX_RUNTIME_ENTRIES).map((key) => cache.delete(key))
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -67,13 +83,17 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Cache-first for immutable hashed Vite /assets/* bundles and static icons/images
+  if (!shouldRuntimeCache(url)) return;
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
         if (response && response.ok && response.type === 'basic') {
           const copy = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          caches.open(CACHE_VERSION).then(async (cache) => {
+            await cache.put(request, copy);
+            await trimRuntimeCache(cache);
+          });
         }
         return response;
       });

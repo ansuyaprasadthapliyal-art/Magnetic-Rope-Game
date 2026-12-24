@@ -33,6 +33,8 @@ export interface PlayerSlot {
   color: string;
   isBot: boolean;
   mmr: number;
+  /** Authoritative account level (1..200+) synced from server progression. */
+  level?: number;
   remainingMagnets: number;
   connected: boolean;
   ready: boolean;

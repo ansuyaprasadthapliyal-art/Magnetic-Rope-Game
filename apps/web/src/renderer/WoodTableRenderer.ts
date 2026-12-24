@@ -7,20 +7,37 @@ import type { SurfaceTheme } from '@mrg/physics';
 class WoodTableRenderer {
   private cache = new Map<string, HTMLCanvasElement>();
 
+  private getSurface(
+    width: number,
+    height: number,
+    surface: SurfaceTheme
+  ): HTMLCanvasElement {
+    const key = `${surface}:${Math.round(width)}:${Math.round(height)}`;
+    let offscreen = this.cache.get(key);
+    if (!offscreen) {
+      offscreen = this.bakeSurface(
+        Math.max(1, Math.round(width)),
+        Math.max(1, Math.round(height)),
+        surface
+      );
+      if (this.cache.size > 6) this.cache.clear();
+      this.cache.set(key, offscreen);
+    }
+    return offscreen;
+  }
+
   draw(
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
     surface: SurfaceTheme
   ): void {
-    const key = `${surface}:${Math.round(width)}:${Math.round(height)}`;
-    let offscreen = this.cache.get(key);
-    if (!offscreen) {
-      offscreen = this.bakeSurface(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)), surface);
-      if (this.cache.size > 6) this.cache.clear();
-      this.cache.set(key, offscreen);
-    }
-    ctx.drawImage(offscreen, 0, 0, width, height);
+    ctx.drawImage(this.getSurface(width, height, surface), 0, 0, width, height);
+  }
+
+  /** Cached texture as a data URL, used for a static CSS background layer. */
+  getSurfaceDataUrl(width: number, height: number, surface: SurfaceTheme): string {
+    return this.getSurface(width, height, surface).toDataURL('image/jpeg', 0.9);
   }
 
   private bakeSurface(w: number, h: number, surface: SurfaceTheme): HTMLCanvasElement {

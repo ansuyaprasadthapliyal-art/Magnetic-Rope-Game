@@ -7,8 +7,11 @@ import type {
   WsEnvelope,
 } from '@mrg/shared';
 import { computeSyncStateHash, startReadyKey } from '@mrg/shared';
-import { placeMagnetAndSimulate, type MagnetVariantId } from '@mrg/physics';
+import { type MagnetVariantId } from '@mrg/physics';
 import { isEmoteStale, parseEmoteFrame } from './emoteSync';
+import { checkSnapshotOrder } from './stateSync';
+import { nextPollDelayMs } from './pollSchedule';
+import type { PhysicsWorkerRequest, PhysicsWorkerResponse } from '../workers/physicsWorker';
 
 export interface RemoteClientCallbacks {
   onSnapshot: (snap: RoomSnapshotPayload) => void;
@@ -82,6 +85,7 @@ export class RemoteMatchClient {
   private activeRoomToken: string | null = null;
   private activeCallbacks: RemoteClientCallbacks | null = null;
   private pollTimer: number | null = null;
+  private polling = false;
   private useHttpTransport = false;
   private lastSimTurn = 0;
   private lastTurnSeen = 0;
@@ -97,6 +101,7 @@ export class RemoteMatchClient {
   private matchOverEmitted = false;
   private pollInFlight = false;
   private placeInFlight = false;
+  private placeSentAtMs = 0;
   private consecutivePollFailures = 0;
   private lastSnapshot: RoomSnapshotPayload | null = null;
   private predictedSimTurn: number | null = null;
@@ -111,6 +116,9 @@ export class RemoteMatchClient {
   private rtcChannel: RTCDataChannel | null = null;
   private rtcFallbackTimer: number | null = null;
   private rtcOfferedRoomId: string | null = null;
+  private predictionWorker: Worker | null = null;
+  private predictionSeq = 0;
+  private pendingPrediction: { id: number; turn: number } | null = null;
 
   getRelayRttMs(): number | null {
     return this.lastRelayRttMs;
@@ -243,7 +251,15 @@ export class RemoteMatchClient {
   }
 
   private handleNetworkWakeup(): void {
-    void this.pollRoomState();
+    if (this.polling) {
+      if (this.pollTimer !== null) {
+        window.clearTimeout(this.pollTimer);
+        this.pollTimer = null;
+      }
+      void this.pollRoomState();
+    } else {
+      void this.pollRoomState();
+    }
     if (
       this.lastPhaseSeen === 'PLAYING' &&
       this.relayShouldReconnect &&
@@ -251,6 +267,15 @@ export class RemoteMatchClient {
     ) {
       this.scheduleRelayReconnect();
     }
+  }
+
+  private scheduleNextPoll(delayMs: number): void {
+    if (!this.polling) return;
+    if (this.pollTimer !== null) window.clearTimeout(this.pollTimer);
+    this.pollTimer = window.setTimeout(() => {
+      this.pollTimer = null;
+      void this.pollRoomState();
+    }, delayMs);
   }
 
   private fallbackToHttpPlace(body: {
@@ -334,6 +359,10 @@ export class RemoteMatchClient {
 
   get isGoogleAuthenticated(): boolean {
     return Boolean(this.authToken && this.user?.provider === 'GOOGLE');
+  }
+
+  get sessionToken(): string | null {
+    return this.authToken;
   }
 
   async loginWithGoogle(credential: string): Promise<AuthUserProfile> {
@@ -553,6 +582,7 @@ export class RemoteMatchClient {
 
   private startHttpPolling(): void {
     if (!this.activeRoomId || !this.activeRoomToken) return;
+    if (this.polling) return;
     this.useHttpTransport = true;
     this.stopRelayPing();
     this.stopRelayReconnect();
@@ -579,10 +609,8 @@ export class RemoteMatchClient {
     // Keep the lobby on REST polling only. The authenticated relay creates
     // the Durable Object, so wait until the match is actually PLAYING before
     // opening it and locking in the region chosen by the Worker.
+    this.polling = true;
     void this.pollRoomState();
-    this.pollTimer = window.setInterval(() => {
-      void this.pollRoomState();
-    }, 650);
   }
 
   private connectRelayWs(): void {
@@ -686,10 +714,21 @@ export class RemoteMatchClient {
           });
         }
         return;
-      case 'INPUT_ACCEPTED':
-        this.maybePredictOpponentPlacement(msg.payload as PlaceInputAcceptedPayload);
+      case 'INPUT_ACCEPTED': {
+        const input = msg.payload as PlaceInputAcceptedPayload;
+        if (input?.playerId === this.userId) {
+          // The DO accepted our own input: release the send lock early so the
+          // next turn is never blocked by a missing MATCH_UPDATE.
+          this.clearPlaceFallback();
+          return;
+        }
+        this.maybePredictOpponentPlacement(input);
         return;
+      }
       case 'INPUT_REJECTED':
+        if (msg.payload?.playerId === this.userId) {
+          this.clearPlaceFallback();
+        }
         if (this.predictedSimTurn !== null && msg.payload?.turn === this.predictedSimTurn) {
           // The optimistic replay was wrong: drop it and re-read the board.
           this.predictedSimTurn = null;
@@ -750,13 +789,21 @@ export class RemoteMatchClient {
           this.relayShouldReconnect = false;
           this.stopRelayReconnect();
         }
-        if (this.pendingPlaceBody) {
-          // The DO rejected the WS input before writing state. REST is
-          // still authoritative for compatibility, so retry there.
+        const retryableOverHttp =
+          reason === 'AUTH_REQUIRED' ||
+          reason === 'ROOM_STATE_UNAVAILABLE' ||
+          reason === 'ROOM_BUSY' ||
+          reason === 'LOCK_TIMEOUT';
+        if (this.pendingPlaceBody && retryableOverHttp) {
+          // Transport-level rejection: the input was never processed, and
+          // REST is still authoritative, so retry there.
           const body = this.pendingPlaceBody;
           this.fallbackToHttpPlace(body);
           return;
         }
+        // Game-logic rejection (stale turn, invalid placement, spent variant):
+        // drop the pending attempt instead of blindly re-submitting it.
+        this.clearPlaceFallback();
         this.activeCallbacks?.onActionRejected(reason);
         return;
       }
@@ -765,10 +812,38 @@ export class RemoteMatchClient {
     }
   }
 
+  private ensurePredictionWorker(): Worker | null {
+    if (this.predictionWorker) return this.predictionWorker;
+    if (typeof Worker === 'undefined') return null;
+    try {
+      const worker = new Worker(new URL('../workers/physicsWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (event: MessageEvent<PhysicsWorkerResponse>) => {
+        const data = event.data;
+        if (data.kind !== 'PREDICT') return;
+        const pending = this.pendingPrediction;
+        if (!pending || data.id !== pending.id) return;
+        this.pendingPrediction = null;
+        if (!data.simulation) return;
+        // The authoritative simulation may have landed first.
+        if (this.lastSimTurn >= pending.turn) return;
+        this.predictedSimTurn = pending.turn;
+        this.predictedSimHash = data.simulation.finalStateHash ?? null;
+        this.activeCallbacks?.onSimulation(data.simulation);
+      };
+      this.predictionWorker = worker;
+      return worker;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Optimistic opponent replay: INPUT_ACCEPTED arrives before the authoritative
-   * simulation, so run the same deterministic physics locally and animate
+   * simulation, so run the same deterministic physics in the worker and animate
    * immediately. The authoritative MATCH_UPDATE frame is deduped by hash.
+   * Without a worker we skip the replay; the authoritative update still animates.
    */
   private maybePredictOpponentPlacement(input: PlaceInputAcceptedPayload): void {
     if (!input || input.playerId === this.userId) return;
@@ -776,41 +851,35 @@ export class RemoteMatchClient {
     if (!snap || snap.phase !== 'PLAYING') return;
     if (input.turn !== snap.currentTurn) return;
     if (!input.preStateHash || this.predictedSimTurn === input.turn) return;
+    if (this.pendingPrediction?.turn === input.turn) return;
     if (computeSyncStateHash(snap.worldState) !== input.preStateHash) return;
     const playerIdx = snap.players.findIndex((p) => p.id === input.playerId);
     if (playerIdx < 0) return;
 
-    const variantId: MagnetVariantId = input.variantId ?? 'STANDARD';
-    const world = structuredClone(snap.worldState);
-    const result = placeMagnetAndSimulate(
-      world,
-      input.playerId,
-      { x: input.xFp, y: input.yFp },
-      variantId
-    );
-    const pickedUpCount = result.snappedClusters.reduce((n, c) => n + c.length, 0);
-    const updatedPlayerCounts: Record<string, number> = {};
-    for (const p of snap.players) updatedPlayerCounts[p.id] = p.remainingMagnets;
-    updatedPlayerCounts[input.playerId] = Math.max(
-      0,
-      (updatedPlayerCounts[input.playerId] ?? 0) - 1 + pickedUpCount
-    );
+    const worker = this.ensurePredictionWorker();
+    if (!worker) return;
 
-    const predicted: TurnSimulationPayload = {
+    const playerCounts: Record<string, number> = {};
+    for (const p of snap.players) playerCounts[p.id] = p.remainingMagnets;
+
+    const id = ++this.predictionSeq;
+    this.pendingPrediction = { id, turn: input.turn };
+    const request: PhysicsWorkerRequest = {
+      kind: 'PREDICT',
+      id,
+      world: structuredClone(snap.worldState),
+      playerId: input.playerId,
+      xFp: input.xFp,
+      yFp: input.yFp,
+      variantId: input.variantId ?? 'STANDARD',
       turn: input.turn,
-      placedBy: input.playerId,
-      placement: { xFp: input.xFp, yFp: input.yFp, variantId },
-      settledReason: result.settledReason,
-      totalTicks: result.totalTicks,
-      keyframes: result.keyframes,
-      snappedClusters: result.snappedClusters,
-      pickedUpCount,
-      updatedPlayerCounts,
-      finalStateHash: computeSyncStateHash(result.finalState),
+      playerCounts,
     };
-    this.predictedSimTurn = input.turn;
-    this.predictedSimHash = predicted.finalStateHash ?? null;
-    this.activeCallbacks?.onSimulation(predicted);
+    try {
+      worker.postMessage(request);
+    } catch {
+      this.pendingPrediction = null;
+    }
   }
 
   private sendRelay(type: string, payload: unknown): void {
@@ -860,8 +929,9 @@ export class RemoteMatchClient {
       if (res.status === 404 || res.status === 401) {
         this.clearSavedActiveRoom();
         this.activeCallbacks.onConnectionStatus('Room session ended');
+        this.polling = false;
         if (this.pollTimer !== null) {
-          window.clearInterval(this.pollTimer);
+          window.clearTimeout(this.pollTimer);
           this.pollTimer = null;
         }
         return;
@@ -893,6 +963,17 @@ export class RemoteMatchClient {
     } finally {
       window.clearTimeout(timeoutId);
       this.pollInFlight = false;
+      if (this.polling) {
+        this.scheduleNextPoll(
+          nextPollDelayMs({
+            hidden:
+              typeof document !== 'undefined' && document.visibilityState === 'hidden',
+            failures: this.consecutivePollFailures,
+            phase: this.lastSnapshot?.phase ?? null,
+            isMyTurn: this.lastSnapshot?.activePlayerId === this.userId,
+          })
+        );
+      }
     }
   }
 
@@ -957,12 +1038,16 @@ export class RemoteMatchClient {
     if (!cb || !data.snapshot) return;
 
     const snap = data.snapshot;
-    if (typeof snap.matchSeq === 'number') {
-      // A delayed relay frame from an older round (for example the previous
-      // match just before a rematch) must never roll the client backwards.
-      if (snap.matchSeq < this.lastMatchSeq) return;
-      this.lastMatchSeq = snap.matchSeq;
-    }
+    const order = checkSnapshotOrder(
+      {
+        lastMatchSeq: this.lastMatchSeq,
+        lastTurnSeen: this.lastTurnSeen,
+        lastPhaseSeen: this.lastPhaseSeen,
+      },
+      snap
+    );
+    if (!order.accept) return;
+    this.lastMatchSeq = order.next.lastMatchSeq;
     this.lastSnapshot = snap;
 
     if (data.lastSimulation && data.lastSimulation.turn > this.lastSimTurn) {
@@ -1203,7 +1288,9 @@ export class RemoteMatchClient {
     preStateHash?: string,
     variantId: MagnetVariantId = 'STANDARD'
   ): void {
-    if (this.placeInFlight) return;
+    // Short debounce only: a slow server must not swallow the next attempt.
+    if (this.placeInFlight && Date.now() - this.placeSentAtMs < 500) return;
+    this.placeSentAtMs = Date.now();
     const body = {
       turn,
       xFp,
@@ -1235,7 +1322,7 @@ export class RemoteMatchClient {
           const pending = this.pendingPlaceBody;
           this.fallbackToHttpPlace(pending);
         }
-      }, 2500);
+      }, 1500);
       return;
     }
 
@@ -1288,6 +1375,11 @@ export class RemoteMatchClient {
 
   disconnect(preserveSavedRoom = false): void {
     this.clearPlaceFallback();
+    this.pendingPrediction = null;
+    if (this.predictionWorker) {
+      this.predictionWorker.terminate();
+      this.predictionWorker = null;
+    }
     this.stopRelayPing();
     this.stopRelayReconnect();
     this.relayShouldReconnect = false;
@@ -1295,7 +1387,7 @@ export class RemoteMatchClient {
     this.relaySessionId = null;
     this.serverClockOffsetMs = null;
     if (this.pollTimer !== null) {
-      window.clearInterval(this.pollTimer);
+      window.clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
     if (this.onlineListener) {
@@ -1309,6 +1401,7 @@ export class RemoteMatchClient {
     if (!preserveSavedRoom) {
       this.clearSavedActiveRoom();
     }
+    this.polling = false;
     this.useHttpTransport = false;
     this.lastSnapshot = null;
     this.lastMatchSeq = -1;

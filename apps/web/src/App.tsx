@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   chooseBotPlacement,
   createCustomRopeState,
@@ -28,7 +28,6 @@ import { MatchStartIntro } from './components/MatchStartIntro';
 import { MatchmakingOverlay } from './components/MatchmakingOverlay';
 import { OfflineSetupModal } from './components/OfflineSetupModal';
 import { OpeningIntro } from './components/OpeningIntro';
-import { RankLadderScreen } from './components/RankLadderScreen';
 import { RankUpRevealModal } from './components/RankUpRevealModal';
 import { SkyIslandBackdrop } from './components/SkyIslandBackdrop';
 import {
@@ -37,7 +36,7 @@ import {
   type OfflineTurnOutcome,
 } from './engine/LocalMatchEngine';
 import { RemoteMatchClient, type AuthUserProfile } from './engine/RemoteMatchClient';
-import type { BotWorkerRequest, BotWorkerResponse } from './workers/botWorker';
+import type { PhysicsWorkerRequest, PhysicsWorkerResponse } from './workers/physicsWorker';
 import {
   LOGIN_REWARDS_7DAY,
   applyXpAndRewards,
@@ -63,28 +62,35 @@ import {
 import { getReserveAnchorForPlayer, setActiveMagnetSkin } from './renderer/HematitePieceRenderer';
 import { JuiceAnimator } from './renderer/JuiceAnimator';
 import { HomeHubScreen } from './screens/HomeHubScreen';
-import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
+import { getDefaultApiBase } from './engine/apiConfig';
 import {
-  AchievementsScreen,
-  CollectionScreen,
-  ProfileScreen,
-  SoloScreen,
-} from './screens/TabScreens';
+  fetchPendingInvites,
+  respondToInvite,
+  sendRoomInvite,
+  type IncomingRoomInvite,
+} from './engine/invites';
+import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
 
-const CF_WORKER_URL = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
+// Non-match screens are split out of the initial bundle.
+const RankLadderScreen = lazy(() =>
+  import('./components/RankLadderScreen').then((m) => ({ default: m.RankLadderScreen }))
+);
+const SoloScreen = lazy(() =>
+  import('./screens/TabScreens').then((m) => ({ default: m.SoloScreen }))
+);
+const AchievementsScreen = lazy(() =>
+  import('./screens/TabScreens').then((m) => ({ default: m.AchievementsScreen }))
+);
+const CollectionScreen = lazy(() =>
+  import('./screens/TabScreens').then((m) => ({ default: m.CollectionScreen }))
+);
+const ProfileScreen = lazy(() =>
+  import('./screens/TabScreens').then((m) => ({ default: m.ProfileScreen }))
+);
 
 function formatCountdown(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
-}
-
-function getDefaultApiBase(): string {
-  const configured = import.meta.env.VITE_API_URL;
-  if (configured) return configured.replace(/\/$/, '');
-  const hostname = window.location.hostname;
-  if (hostname.endsWith('.pages.dev')) return CF_WORKER_URL;
-  if (hostname === 'localhost' || hostname === '127.0.0.1') return 'http://localhost:3001';
-  return window.location.origin;
 }
 
 export const App: React.FC = () => {
@@ -165,8 +171,7 @@ export const App: React.FC = () => {
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('MEDIUM');
   const [muted, setMuted] = useState(false);
   const [lastSnapKeyframes, setLastSnapKeyframes] = useState<PhysicsKeyframe[] | null>(null);
-  const [, setRenderTick] = useState(0);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [, setRenderTick] = useState(0);  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [hubStatus, setHubStatus] = useState<string | null>(null);
 
   const [remoteSnap, setRemoteSnap] = useState<RoomSnapshotPayload | null>(null);
@@ -179,11 +184,11 @@ export const App: React.FC = () => {
   } | null>(null);
   const [remoteEmote, setRemoteEmote] = useState<{ playerId: string; emoteId: string; ts: number } | null>(null);
   const [relayRttMs, setRelayRttMs] = useState<number | null>(null);
-  const [onlineTimerSec, setOnlineTimerSec] = useState<number | null>(null);
   const [localTimerSec, setLocalTimerSec] = useState<number | null>(null);
   const localTurnTimerRef = useRef<{ key: string; remaining: number }>({ key: '', remaining: 0 });
   const [rejoinCountdownSec, setRejoinCountdownSec] = useState<number | null>(null);
   const [joinInput, setJoinInput] = useState('');
+  const [pendingInvites, setPendingInvites] = useState<IncomingRoomInvite[]>([]);
 
   const remoteClientRef = useRef<RemoteMatchClient | null>(null);
   const interpolatorRef = useRef(new KeyframeInterpolator());
@@ -329,6 +334,10 @@ export const App: React.FC = () => {
   };
 
   const forceUpdate = useCallback(() => setRenderTick((t) => t + 1), []);
+  const getServerNowMs = useCallback(
+    () => remoteClientRef.current?.getServerNowMs() ?? Date.now(),
+    []
+  );
 
   const sendQuickChat = useCallback((emoteId: string) => {
     remoteClientRef.current?.sendEmote(emoteId);
@@ -417,7 +426,6 @@ export const App: React.FC = () => {
         window.clearTimeout(remoteEmoteTimerRef.current);
         remoteEmoteTimerRef.current = null;
       }
-      setOnlineTimerSec(null);
       setRejoinCountdownSec(null);
       setShowPauseModal(false);
       setShowForfeitConfirm(false);
@@ -741,6 +749,32 @@ export const App: React.FC = () => {
     }
   };
 
+  // Poll incoming direct room invites every 12s while signed in on the hub (skipped when hidden).
+  useEffect(() => {
+    const client = remoteClientRef.current;
+    if (inMatchMode !== 'NONE' || !authUser || authUser.provider !== 'GOOGLE' || !client?.sessionToken) {
+      return;
+    }
+    const token = client.sessionToken;
+    let cancelled = false;
+    const pull = async () => {
+      if (document.hidden || cancelled) return;
+      const list = await fetchPendingInvites(token);
+      if (!cancelled) setPendingInvites(list);
+    };
+    void pull();
+    const timer = window.setInterval(() => void pull(), 12_000);
+    const onVis = () => {
+      if (!document.hidden) void pull();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [inMatchMode, authUser]);
+
   const handleJoinByCode = async (code: string) => {
     if (code.trim().length < 4) return;
     if (!requireGoogleForOnline('Private Custom Rooms')) return;
@@ -753,6 +787,52 @@ export const App: React.FC = () => {
       });
     } catch (err: any) {
       setHubStatus(err?.message ?? 'Room not found');
+    }
+  };
+
+  const handleInvitePlayer = async (targetUserId: string, targetUsername: string) => {
+    if (!requireGoogleForOnline('Direct Player Invites')) return;
+    const client = remoteClientRef.current;
+    const token = client?.sessionToken;
+    if (!client || !token) return;
+    setHubStatus(`Inviting ${targetUsername}...`);
+    try {
+      const room = await client.createCustomRoom(
+        { ropeSize, surface, magnetsPerPlayer, turnTimerSec },
+        magnetSkins.equipped
+      );
+      const sent = await sendRoomInvite(token, targetUserId, room.roomCode);
+      connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
+        roomId: room.roomId,
+        snapshot: room.snapshot,
+      });
+      setHubStatus(
+        sent
+          ? `Invite sent to ${targetUsername}! Waiting in room ${room.roomCode}...`
+          : `Room ${room.roomCode} ready — share the code with ${targetUsername}.`
+      );
+    } catch (err: any) {
+      setHubStatus(err?.message ?? 'Could not send invite');
+    }
+  };
+
+  const handleAcceptInvite = async (invite: IncomingRoomInvite) => {
+    const token = remoteClientRef.current?.sessionToken;
+    setPendingInvites((prev) => prev.filter((i) => i.id !== invite.id));
+    if (token) {
+      const res = await respondToInvite(token, invite.id, 'ACCEPT');
+      const code = res.roomCode ?? invite.roomCode;
+      void handleJoinByCode(code);
+      return;
+    }
+    void handleJoinByCode(invite.roomCode);
+  };
+
+  const handleDeclineInvite = async (invite: IncomingRoomInvite) => {
+    const token = remoteClientRef.current?.sessionToken;
+    setPendingInvites((prev) => prev.filter((i) => i.id !== invite.id));
+    if (token) {
+      void respondToInvite(token, invite.id, 'DECLINE');
     }
   };
 
@@ -973,22 +1053,6 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [remoteSnap?.phase, remoteSnap?.startRoundId]);
 
-  // Live 1s countdown timer for Online matches
-  useEffect(() => {
-    if (inMatchMode !== 'ONLINE' || !remoteSnap?.turnDeadlineMs) {
-      setOnlineTimerSec(null);
-      return;
-    }
-    const updateTimer = () => {
-      const serverNow = remoteClientRef.current?.getServerNowMs() ?? Date.now();
-      const rem = Math.max(0, Math.ceil((remoteSnap.turnDeadlineMs! - serverNow) / 1000));
-      setOnlineTimerSec(rem);
-    };
-    updateTimer();
-    const id = window.setInterval(updateTimer, 1000);
-    return () => window.clearInterval(id);
-  }, [inMatchMode, remoteSnap?.turnDeadlineMs]);
-
   // Live 1s countdown timer + deterministic auto-drop for Local Pass & Play matches
   const localTurnKey =
     inMatchMode === 'OFFLINE' && engine && engine.phase === 'PLAYING'
@@ -1082,15 +1146,17 @@ export const App: React.FC = () => {
     if (typeof Worker === 'undefined') return null;
     let worker: Worker;
     try {
-      worker = new Worker(new URL('./workers/botWorker.ts', import.meta.url), {
+      worker = new Worker(new URL('./workers/physicsWorker.ts', import.meta.url), {
         type: 'module',
       });
     } catch {
       return null;
     }
 
-    worker.onmessage = (event: MessageEvent<BotWorkerResponse>) => {
-      const { id, move } = event.data;
+    worker.onmessage = (event: MessageEvent<PhysicsWorkerResponse>) => {
+      const data = event.data;
+      if (data.kind !== 'BOT') return;
+      const { id, move } = data;
       if (id !== botRequestSeqRef.current) return;
       botRequestKeyRef.current = null;
       if (botRequestTimerRef.current !== null) {
@@ -1185,7 +1251,8 @@ export const App: React.FC = () => {
       if (worker) {
         botRequestKeyRef.current = key;
         const id = ++botRequestSeqRef.current;
-        const request: BotWorkerRequest = {
+        const request: PhysicsWorkerRequest = {
+          kind: 'BOT',
           id,
           world: structuredClone(engine.world),
           botPlayerId: active.id,
@@ -1621,7 +1688,9 @@ export const App: React.FC = () => {
           activePlayerIndex={activeIdx}
           totalMagnets={remoteSnap.config.magnetsPerPlayer}
           turnLabel={isMyTurn ? 'YOUR TURN' : `${activeOnlinePlayer?.name ?? 'OPPONENT'}'S TURN`}
-          timerSec={turnPaused ? null : onlineTimerSec}
+          timerSec={turnPaused ? null : undefined}
+          timerDeadlineMs={turnPaused ? null : remoteSnap.turnDeadlineMs}
+          getServerNowMs={getServerNowMs}
           turnPaused={turnPaused}
           isMyTurn={isMyTurn}
           rejoinCountdownSec={rejoinCountdownSec}
@@ -1846,6 +1915,9 @@ export const App: React.FC = () => {
                 notifications: prev.notifications.map((n) => ({ ...n, read: true })),
               }))
             }
+            pendingInvites={pendingInvites}
+            onAcceptInvite={(inv) => void handleAcceptInvite(inv)}
+            onDeclineInvite={(inv) => void handleDeclineInvite(inv)}
             onToggleSound={() =>
               updateProgression((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
             }
@@ -1917,6 +1989,23 @@ export const App: React.FC = () => {
           )
         )}
 
+        <Suspense
+          fallback={
+            <div
+              className="mrg-container"
+              style={{
+                minHeight: '50vh',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--ink-muted)',
+                fontWeight: 700,
+              }}
+            >
+              Loading...
+            </div>
+          }
+        >
         {activeTab === 'SOLO' && (
           <SoloScreen
             progression={progression}
@@ -2054,6 +2143,13 @@ export const App: React.FC = () => {
               });
               void handleCreatePrivateRoom();
             }}
+            onInvitePlayer={(userId, username) => {
+              updateProfileExtras({
+                invitesSent: profileExtras.invitesSent + 1,
+                privateRoomsHosted: profileExtras.privateRoomsHosted + 1,
+              });
+              void handleInvitePlayer(userId, username);
+            }}
             onShareProfile={() => {
               updateProfileExtras({ invitesSent: profileExtras.invitesSent + 1 });
               const shareText = `Challenge ${playerName} (Lv. ${progression.level}) in Magnetic Rope Game! ${window.location.origin}`;
@@ -2074,6 +2170,7 @@ export const App: React.FC = () => {
             }}
           />
         )}
+        </Suspense>
       </main>
 
       {showIntro && <OpeningIntro onComplete={() => setShowIntro(false)} />}

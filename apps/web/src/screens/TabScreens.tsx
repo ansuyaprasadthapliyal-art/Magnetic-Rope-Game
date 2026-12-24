@@ -1,17 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { BotDifficulty, SurfaceTheme } from '@mrg/physics';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { getDefaultApiBase } from '../engine/apiConfig';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
-
-const CF_WORKER_URL = 'https://magnetic-rope-ws.ansuyaprasadthapliyal.workers.dev';
-function getDefaultApiBase(): string {
-  const configured = import.meta.env.VITE_API_URL;
-  if (configured) return configured.replace(/\/$/, '');
-  const hostname = window.location.hostname;
-  if (hostname.endsWith('.pages.dev')) return CF_WORKER_URL;
-  if (hostname === 'localhost' || hostname === '127.0.0.1') return 'http://localhost:3001';
-  return window.location.origin;
-}
 import {
   ACHIEVEMENTS_60,
   PROFILE_FEATURED_IDS,
@@ -30,7 +21,7 @@ import {
   xpNeededForLevel,
   type PlayerProgressionState,
 } from '../engine/progression';
-import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
+import { getCurrentRank, getRankProgress, getRankThumbUrl } from '../engine/ranks';
 
 function getSecondsUntilUtcMidnight(): number {
   const now = new Date();
@@ -609,6 +600,7 @@ export const ProfileScreen: React.FC<{
   onClaimDailyReward: () => void;
   onViewAllAchievements: () => void;
   onInviteFriend: () => void;
+  onInvitePlayer?: (userId: string, username: string) => void;
   onShareProfile: () => void;
   onOpenCustomize: () => void;
   onGoogleCredential: (credential: string) => void;
@@ -627,6 +619,7 @@ export const ProfileScreen: React.FC<{
   onClaimDailyReward,
   onViewAllAchievements,
   onInviteFriend,
+  onInvitePlayer,
   onShareProfile,
   onOpenCustomize,
   onGoogleCredential,
@@ -650,9 +643,10 @@ export const ProfileScreen: React.FC<{
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<
-    Array<{ id: string; username: string; avatarUrl: string | null; mmr: number; wins: number; losses: number }>
+    Array<{ id: string; username: string; avatarUrl: string | null; level: number; mmr: number; wins: number; losses: number }>
   >([]);
   const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
+  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -678,11 +672,15 @@ export const ProfileScreen: React.FC<{
         );
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         const data = (await res.json()) as {
-          players?: Array<{ id: string; username: string; avatarUrl?: string | null; mmr: number; wins: number; losses: number }>;
+          players?: Array<{ id: string; username: string; avatarUrl?: string | null; level?: number; mmr: number; wins: number; losses: number }>;
         };
         setSearchResults(
           Array.isArray(data.players)
-            ? data.players.map((p) => ({ ...p, avatarUrl: p.avatarUrl ?? null }))
+            ? data.players.map((p) => ({
+                ...p,
+                avatarUrl: p.avatarUrl ?? null,
+                level: typeof p.level === 'number' && p.level >= 1 ? Math.floor(p.level) : 1,
+              }))
             : []
         );
       } catch (err) {
@@ -1139,18 +1137,38 @@ export const ProfileScreen: React.FC<{
                               >
                                 {p.username}
                               </div>
-                              <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-                                {p.wins}W / {p.losses}L &bull; {p.mmr} MMR
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+                                <img
+                                  src={getRankThumbUrl(getCurrentRank(p.level))}
+                                  alt=""
+                                  style={{ width: '16px', height: '16px', objectFit: 'contain', flexShrink: 0 }}
+                                />
+                                <span>Lv.{p.level} &bull; {p.wins}W/{p.losses}L &bull; {p.mmr}</span>
                               </div>
                             </div>
                           </div>
                           <button
                             type="button"
                             className="btn-emerald"
-                            style={{ padding: '5px 10px', fontSize: '0.7rem', borderRadius: '8px', flexShrink: 0 }}
-                            onClick={onInviteFriend}
+                            disabled={p.id === authUser?.id}
+                            style={{
+                              padding: '5px 10px',
+                              fontSize: '0.7rem',
+                              borderRadius: '8px',
+                              flexShrink: 0,
+                              opacity: p.id === authUser?.id ? 0.45 : 1,
+                            }}
+                            onClick={() => {
+                              if (p.id === authUser?.id) return;
+                              setInvitedIds((prev) => ({ ...prev, [p.id]: true }));
+                              if (onInvitePlayer) {
+                                onInvitePlayer(p.id, p.username);
+                              } else {
+                                onInviteFriend();
+                              }
+                            }}
                           >
-                            Invite
+                            {p.id === authUser?.id ? 'You' : invitedIds[p.id] ? 'Sent ✓' : 'Invite'}
                           </button>
                         </div>
                       ))}

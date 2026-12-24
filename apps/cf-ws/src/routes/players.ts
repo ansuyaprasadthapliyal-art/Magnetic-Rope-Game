@@ -1,10 +1,12 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
+import { readPlayerLevel } from '../progression-store.js';
 
 export interface PlayerSearchRow {
   id: string;
   username: string;
   avatarUrl: string | null;
+  level: number;
   mmr: number;
   wins: number;
   losses: number;
@@ -26,7 +28,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
       : 10;
 
     const norm = cleaned.toLowerCase();
-    const cacheKey = `search:players:v2:${norm}:${limit}`;
+    const cacheKey = `search:players:v3:${norm}:${limit}`;
     const deps = getRuntimeDeps(c.env, c.req.url);
 
     // 1. Short-TTL Upstash Redis cache protects Neon free tier from typing bursts.
@@ -123,10 +125,12 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               // Ignore Redis fallback errors
             }
           }
+          const level = await readPlayerLevel(deps, id);
           return {
             id,
             username: String(row.username),
             avatarUrl,
+            level,
             mmr: Number(row.mmr) || 1000,
             wins: Number(row.wins) || 0,
             losses: Number(row.losses) || 0,

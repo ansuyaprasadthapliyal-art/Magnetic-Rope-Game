@@ -26,6 +26,7 @@ import {
   type TurnSimulationPayload,
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
+import { readPlayerLevel } from '../progression-store.js';
 import { getLiveDoState, invalidateDoRoom, setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import {
@@ -224,7 +225,10 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       allowSpectators: body?.allowSpectators ?? true,
     };
 
-    const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
+    const [profileRaw, myLevel] = await Promise.all([
+      deps.store.get(`user:profile:${claims.sub}`),
+      readPlayerLevel(deps, claims.sub),
+    ]);
     const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
     const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
     await rememberPlayerRegion(deps.store, roomId, claims.sub, c.req.raw);
@@ -247,6 +251,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           connected: true,
           isBot: false,
           mmr: 1000,
+          level: myLevel,
         },
       ],
       spectatorCount: 0,
@@ -307,7 +312,10 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
       const snapshot = JSON.parse(rawState) as RoomSnapshotPayload;
       const existing = snapshot.players.find((p) => p.id === claims.sub);
 
-      const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
+      const [profileRaw, myLevel] = await Promise.all([
+        deps.store.get(`user:profile:${claims.sub}`),
+        readPlayerLevel(deps, claims.sub),
+      ]);
       const myProfile = profileRaw ? JSON.parse(profileRaw) : {};
       const myAvatarUrl: string | null = myProfile.avatarUrl ?? null;
       await rememberPlayerRegion(deps.store, roomId, claims.sub, c.req.raw);
@@ -316,6 +324,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         existing.connected = true;
         existing.name = claims.username;
         existing.avatarUrl = myAvatarUrl;
+        existing.level = myLevel;
         if (joinerSkinId) existing.skinId = joinerSkinId;
         await deps.store.set(RedisKeys.roomState(roomId), JSON.stringify(snapshot), 7200);
         return { snapshot, role: 'PLAYER' as const };
@@ -342,6 +351,7 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
           connected: true,
           isBot: false,
           mmr: 1000,
+          level: myLevel,
         });
       } else {
         snapshot.spectatorCount += 1;

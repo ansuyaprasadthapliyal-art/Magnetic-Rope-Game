@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
+import type { IncomingRoomInvite } from '../engine/invites';
 import {
   xpNeededForLevel,
   type PlayerProgressionState,
@@ -23,6 +24,9 @@ interface HomeHubScreenProps {
   onJoinRoomCode: (code: string) => void;
   onClaimDailyChallenge: () => void;
   onMarkNotificationsRead: () => void;
+  pendingInvites?: IncomingRoomInvite[];
+  onAcceptInvite?: (invite: IncomingRoomInvite) => void;
+  onDeclineInvite?: (invite: IncomingRoomInvite) => void;
   onToggleSound: () => void;
   onToggleHaptics: () => void;
   onOpenProfile: () => void;
@@ -40,6 +44,9 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   onJoinRoomCode,
   onClaimDailyChallenge,
   onMarkNotificationsRead,
+  pendingInvites = [],
+  onAcceptInvite,
+  onDeclineInvite,
   onToggleSound,
   onToggleHaptics,
   onOpenProfile,
@@ -54,7 +61,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const rankInfo = getRankProgress(progression.level);
   const xpMax = xpNeededForLevel(progression.level);
   const xpPct = Math.min(100, Math.round((progression.xp / xpMax) * 100));
-  const unreadCount = progression.notifications.filter((n) => !n.read).length;
+  const unreadCount = progression.notifications.filter((n) => !n.read).length + pendingInvites.length;
   const challengeReady =
     progression.dailyChallengeProgress >= progression.dailyChallengeTarget &&
     !progression.dailyChallengeClaimed;
@@ -530,7 +537,86 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 Mark all read
               </button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+              {pendingInvites.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 900, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#0B7A54' }}>
+                    Room Invites ({pendingInvites.length})
+                  </div>
+                  {pendingInvites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      style={{
+                        padding: '10px',
+                        borderRadius: '14px',
+                        background: '#EBFBF4',
+                        border: '1.5px solid #16C784',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '50%',
+                            overflow: 'hidden',
+                            flexShrink: 0,
+                            display: 'grid',
+                            placeItems: 'center',
+                            background: 'linear-gradient(135deg, #0D5C4E 0%, #16C784 100%)',
+                            color: '#fff',
+                            fontWeight: 900,
+                            fontSize: '0.8rem',
+                          }}
+                        >
+                          {inv.fromAvatarUrl ? (
+                            <img
+                              src={inv.fromAvatarUrl}
+                              alt={inv.fromUsername}
+                              referrerPolicy="no-referrer"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                          ) : (
+                            inv.fromUsername.slice(0, 1).toUpperCase()
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0B4A3E' }}>
+                            {inv.fromUsername} challenged you!
+                          </div>
+                          <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#3F6A62' }}>
+                            Lv.{inv.fromLevel} &bull; Room {inv.roomCode}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn-emerald"
+                          style={{ flex: 1, padding: '6px 10px', fontSize: '0.76rem', borderRadius: '10px' }}
+                          onClick={() => {
+                            setShowNotifs(false);
+                            onAcceptInvite?.(inv);
+                          }}
+                        >
+                          Accept &amp; Join
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-cream"
+                          style={{ padding: '6px 12px', fontSize: '0.76rem', borderRadius: '10px' }}
+                          onClick={() => onDeclineInvite?.(inv)}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {progression.notifications.map((n) => (
                 <div
                   key={n.id}

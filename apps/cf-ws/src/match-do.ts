@@ -979,7 +979,7 @@ export class MatchDO extends DurableObject<Env> {
             preStateHash,
             serverTs: Date.now(),
           },
-          ws,
+          undefined,
           inputSeq
         );
         inputBroadcast = true;
@@ -1101,7 +1101,7 @@ export class MatchDO extends DurableObject<Env> {
         this.broadcast(
           'INPUT_REJECTED',
           { turn, playerId: session.userId, reason },
-          ws,
+          undefined,
           rejectSeq
         );
       }

@@ -42,6 +42,19 @@ export interface ProgressionRecord {
   source: 'SQL' | 'KV' | 'NEW';
 }
 
+/**
+ * Reads a player's current authoritative level (defaults to 1 on miss/cold DB).
+ */
+export async function readPlayerLevel(deps: RuntimeDeps, userId: string): Promise<number> {
+  try {
+    const rec = await readProgression(deps, userId);
+    const lvl = rec.state?.level;
+    return typeof lvl === 'number' && Number.isFinite(lvl) && lvl >= 1 ? Math.floor(lvl) : 1;
+  } catch {
+    return 1;
+  }
+}
+
 function parseStoredState(raw: unknown): ProgressionState | null {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;

@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import type { Env } from './env.js';
 import { registerWorkerAuthRoutes } from './routes/auth.js';
 import { registerWorkerHoneypotAndGuard } from './routes/honeypot.js';
+import { registerWorkerInviteRoutes } from './routes/invites.js';
 import { registerWorkerMatchmakingRoutes } from './routes/matchmaking.js';
 import { registerWorkerPlayerRoutes } from './routes/players.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
@@ -64,6 +65,7 @@ app.get('/v1/region', (c) => {
 
 registerWorkerHoneypotAndGuard(app);
 registerWorkerAuthRoutes(app);
+registerWorkerInviteRoutes(app);
 registerWorkerRoomRoutes(app);
 registerWorkerMatchmakingRoutes(app);
 registerWorkerPlayerRoutes(app);

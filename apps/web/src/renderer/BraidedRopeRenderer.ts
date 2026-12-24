@@ -10,7 +10,8 @@ export interface Point2D {
 export function drawBraidedRope(
   ctx: CanvasRenderingContext2D,
   ropePts: Point2D[],
-  yScale: number
+  yScale: number,
+  simple = false
 ): void {
   if (ropePts.length < 3) return;
   const n = ropePts.length;
@@ -56,24 +57,26 @@ export function drawBraidedRope(
   ctx.stroke();
 
   // 5. Braided weave texture (dashed diagonal highlights along sunlit top)
-  ctx.save();
-  traceSmoothLoop(0.5, -1);
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#f46f27';
-  ctx.setLineDash([7, 5]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+  if (!simple) {
+    ctx.save();
+    traceSmoothLoop(0.5, -1);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#f46f27';
+    ctx.setLineDash([7, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
 
-  // 6. Specular strand glint
-  ctx.save();
-  traceSmoothLoop(0.8, -1.8);
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 208, 165, 0.48)';
-  ctx.setLineDash([4, 8]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+    // 6. Specular strand glint
+    ctx.save();
+    traceSmoothLoop(0.8, -1.8);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(255, 208, 165, 0.48)';
+    ctx.setLineDash([4, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
   // 7. Physical Knot + Two Cord Tails at bottom-most vertex (6 o'clock)
   let bottomIdx = 0;

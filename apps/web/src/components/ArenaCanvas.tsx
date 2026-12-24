@@ -137,10 +137,47 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
   const tensionHapticFiredRef = useRef(false);
   const drawPathRef = useRef<Array<{ x: number; y: number }>>([]);
   const isDrawingRopeRef = useRef(false);
+  const sizeRef = useRef({ width: 0, height: 0 });
+  const lastPaintRef = useRef<{
+    world: WorldState | null;
+    players: unknown;
+    activePlayerIndex: number;
+    selectedVariant?: MagnetVariantId;
+    canInteract: boolean;
+    drawRopeMode: boolean;
+    opponentDragActive: boolean;
+  }>({
+    world: null,
+    players: null,
+    activePlayerIndex: -1,
+    selectedVariant: undefined,
+    canInteract: false,
+    drawRopeMode: false,
+    opponentDragActive: false,
+  });
 
   const snapFlashRef = useRef<{ x: number; y: number; alpha: number }[]>([]);
   const shakeRef = useRef(0);
   const wasPlayingRef = useRef(false);
+  const tableBackgroundKeyRef = useRef('');
+
+  // Cache the canvas size instead of reading layout on every animation frame.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const update = () => {
+      const rect = canvas.getBoundingClientRect();
+      sizeRef.current = { width: rect.width, height: rect.height };
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
 
   // Single uninterrupted 60fps requestAnimationFrame loop (reads latest props via propsRef)
   useEffect(() => {
@@ -166,6 +203,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         players,
         playerColors,
         validateCandidate,
+        drawRopeMode,
         onPlaybackComplete,
         onCollectedStoneLanded,
         onCollectionComplete,
@@ -177,14 +215,55 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       const playerSkins = players.map((p, idx) => resolvePlayerSkin(p, idx));
       const skinByPlayerId = new Map(players.map((p, idx) => [p.id, playerSkins[idx]]));
 
-      const rect = canvas.getBoundingClientRect();
+      const rect = sizeRef.current;
+      if (rect.width < 1 || rect.height < 1) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const rawDpr = window.devicePixelRatio || 1;
       // Cap the backing store: uncapped retina/4K buffers cost fill rate for
       // no visible gain at this art style.
       const dpr = Math.min(rawDpr, 2);
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));
-      if (canvas.width !== targetW || canvas.height !== targetH) {
+      const sizeChanged = canvas.width !== targetW || canvas.height !== targetH;
+
+      // Dirty-frame gate: an idle board (your opponent's turn, nothing moving)
+      // must not repaint 60 times per second.
+      const last = lastPaintRef.current;
+      const propsChanged =
+        last.world !== world ||
+        last.players !== players ||
+        last.activePlayerIndex !== activePlayerIndex ||
+        last.selectedVariant !== selectedVariant ||
+        last.canInteract !== canInteract ||
+        last.drawRopeMode !== Boolean(drawRopeMode) ||
+        last.opponentDragActive !== Boolean(opponentDrag?.active);
+      const animating =
+        interpolator.isActive ||
+        juiceAnimator.isCollecting ||
+        pointerWorldRef.current.active ||
+        opponentGhostRef.current !== null ||
+        snapFlashRef.current.length > 0 ||
+        shakeRef.current > 0.1 ||
+        pendingDropRef.current !== null ||
+        (drawRopeMode && isDrawingRopeRef.current);
+
+      if (!sizeChanged && !propsChanged && !animating) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+      lastPaintRef.current = {
+        world,
+        players,
+        activePlayerIndex,
+        selectedVariant,
+        canInteract,
+        drawRopeMode: Boolean(drawRopeMode),
+        opponentDragActive: Boolean(opponentDrag?.active),
+      };
+
+      if (sizeChanged) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
@@ -211,8 +290,20 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Sunlit Wood / Felt / Ice Tabletop Surface
-      woodTableRenderer.draw(ctx, rect.width, rect.height, surface);
+      // 1. Static tabletop lives in the element's CSS background (baked once
+      // per size/surface). Clearing is far cheaper than blitting it every frame.
+      const tableKey = `${surface}:${Math.round(rect.width)}x${Math.round(rect.height)}`;
+      if (tableBackgroundKeyRef.current !== tableKey) {
+        tableBackgroundKeyRef.current = tableKey;
+        canvas.style.backgroundImage = `url(${woodTableRenderer.getSurfaceDataUrl(
+          rect.width,
+          rect.height,
+          surface
+        )})`;
+        canvas.style.backgroundSize = '100% 100%';
+        canvas.style.backgroundRepeat = 'no-repeat';
+      }
+      ctx.clearRect(0, 0, rect.width, rect.height);
 
       // 1b. Reserve towers/plaques in screen space so they stay readable and
       // never squeeze (or get clipped by) the rope arena.
@@ -301,7 +392,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           }));
 
       // 3. Draw Knotted Burnt-Orange Braided Rope
-      drawBraidedRope(ctx, ropePts, TABLE_Y_SCALE);
+      drawBraidedRope(ctx, ropePts, TABLE_Y_SCALE, propsRef.current.isCoarsePointer);
 
       // 5. Drag-and-Aim tension check for micro-tremors
       const isDragging =
@@ -644,6 +735,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       cancelPointerAim();
       return;
     }
+    // A new attempt supersedes the previous optimistic magnet: it is a visual
+    // hint only and must never lock the next drop.
+    pendingDropRef.current = null;
     const { canInteract, interpolator, juiceAnimator, onDragPreview, drawRopeMode } = propsRef.current;
     if (drawRopeMode) {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -712,7 +806,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     cancelPointerAim();
     const { canInteract, interpolator, juiceAnimator, validateCandidate, onPlaceMagnet, selectedVariant } =
       propsRef.current;
-    if (canInteract && !interpolator.isActive && !juiceAnimator.isCollecting && !pendingDropRef.current) {
+    if (canInteract && !interpolator.isActive && !juiceAnimator.isCollecting) {
       const xFp = toFp(pt.x);
       const yFp = toFp(pt.y);
       const variantId = selectedVariant ?? 'STANDARD';
@@ -720,7 +814,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         pendingDropRef.current = {
           x: pt.x,
           y: pt.y,
-          expiresAt: performance.now() + 2500,
+          expiresAt: performance.now() + 1200,
           variantId,
         };
         onPlaceMagnet(xFp, yFp, variantId);

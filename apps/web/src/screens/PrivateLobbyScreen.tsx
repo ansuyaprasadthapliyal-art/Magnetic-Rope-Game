@@ -202,17 +202,22 @@ export const PrivateLobbyScreen: React.FC<PrivateLobbyScreenProps> = ({
             <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>
               {p.name} {p.isHost ? '(Host)' : ''}
             </div>
-            {/* TODO: sync remote player level/rank in PlayerSlot so opponent rank displays too */}
-            {p.id === myUserId && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.68rem', fontWeight: 700, color: '#0B4A3E' }}>
-                <img
-                  src={getRankThumbUrl(getCurrentRank(myLevel))}
-                  alt=""
-                  style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))' }}
-                />
-                <span>{getCurrentRank(myLevel).name}</span>
-              </div>
-            )}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.68rem', fontWeight: 700, color: '#0B4A3E' }}>
+              {(() => {
+                const slotLevel = p.level ?? (p.id === myUserId ? myLevel : 1);
+                const rank = getCurrentRank(slotLevel);
+                return (
+                  <>
+                    <img
+                      src={getRankThumbUrl(rank)}
+                      alt=""
+                      style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3))' }}
+                    />
+                    <span>Lv.{slotLevel} {rank.name}</span>
+                  </>
+                );
+              })()}
+            </div>
             <span
               style={{
                 background: p.ready ? '#2f8a57' : '#d2862a',

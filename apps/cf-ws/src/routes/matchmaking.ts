@@ -9,6 +9,7 @@ import {
   type RoomSnapshotPayload,
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
+import { readPlayerLevel } from '../progression-store.js';
 import { setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import {
@@ -65,7 +66,11 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
     if (opponentId) {
       await deps.store.zrem(queueKey, opponentId);
 
-      const oppRaw = await deps.store.get(`user:profile:${opponentId}`);
+      const [oppRaw, oppLevel, myLevel] = await Promise.all([
+        deps.store.get(`user:profile:${opponentId}`),
+        readPlayerLevel(deps, opponentId),
+        readPlayerLevel(deps, claims.sub),
+      ]);
       const oppProfile = oppRaw ? JSON.parse(oppRaw) : {};
       const oppName: string = oppProfile.username ?? 'Opponent';
       const oppMmr: number = oppProfile.mmr ?? 1000;
@@ -105,6 +110,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
             connected: true,
             isBot: false,
             mmr: oppMmr,
+            level: oppLevel,
           },
           {
             id: claims.sub,
@@ -118,6 +124,7 @@ export function registerWorkerMatchmakingRoutes(app: Hono<{ Bindings: Env }>): v
             connected: true,
             isBot: false,
             mmr,
+            level: myLevel,
           },
         ],
         spectatorCount: 0,

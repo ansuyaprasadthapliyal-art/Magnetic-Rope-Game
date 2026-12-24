@@ -252,6 +252,50 @@ export function getReserveAnchorForPlayer(
   return { x: anchor.x, y: anchor.y * yScale };
 }
 
+const plaqueCache = new Map<string, HTMLCanvasElement>();
+
+/** Pre-renders the static reserve plaque (rect + text) once per unique state. */
+function getPlaqueSprite(
+  compact: boolean,
+  label: string,
+  count: number,
+  active: boolean
+): HTMLCanvasElement {
+  const key = `${compact ? 'c' : 'f'}|${label}|${count}|${active ? 1 : 0}`;
+  const cached = plaqueCache.get(key);
+  if (cached) return cached;
+
+  const plaqueW = compact ? 84 : 104;
+  const plaqueH = compact ? 22 : 30;
+  const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(plaqueW * dpr);
+  canvas.height = Math.ceil(plaqueH * dpr);
+  const g = canvas.getContext('2d')!;
+  g.scale(dpr, dpr);
+
+  g.fillStyle = active ? 'rgba(66, 44, 24, 0.88)' : 'rgba(38, 25, 14, 0.78)';
+  g.strokeStyle = active ? '#ecc283' : 'rgba(216, 174, 114, 0.35)';
+  g.lineWidth = active ? 1.6 : 1;
+  g.beginPath();
+  g.roundRect(0.5, 0.5, plaqueW - 1, plaqueH - 1, 8);
+  g.fill();
+  g.stroke();
+
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#d9c2a3';
+  g.font = compact ? '700 7px Inter, sans-serif' : '700 8.5px Inter, sans-serif';
+  g.fillText(label, plaqueW / 2, compact ? 7 : 10);
+  g.fillStyle = '#fff5e4';
+  g.font = compact ? '800 8.5px Inter, sans-serif' : '800 10.5px Inter, sans-serif';
+  g.fillText(`${count} LEFT`, plaqueW / 2, compact ? 16 : 22);
+
+  if (plaqueCache.size > 40) plaqueCache.clear();
+  plaqueCache.set(key, canvas);
+  return canvas;
+}
+
 /**
  * Renders reserve magnet towers in screen space (CSS px) at the corners of the
  * play area, with warm wood plaques ("YOUR RESERVE: 6 LEFT"). Fixed pixel sizes
@@ -301,28 +345,11 @@ export function drawReserveStacks(
     }
 
     const plaqueY = anchor.y + (compact ? 10 : 14);
-    ctx.save();
-    ctx.fillStyle = isActive ? 'rgba(66, 44, 24, 0.88)' : 'rgba(38, 25, 14, 0.78)';
-    ctx.strokeStyle = isActive ? '#ecc283' : 'rgba(216, 174, 114, 0.35)';
-    ctx.lineWidth = isActive ? 1.6 : 1;
-    ctx.beginPath();
-    ctx.roundRect(anchor.x - plaqueW / 2, plaqueY, plaqueW, plaqueH, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#d9c2a3';
-    ctx.font = compact ? '700 7px Inter, sans-serif' : '700 8.5px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     const label =
       idx === 0 && players.length === 2
         ? 'YOUR RESERVE:'
         : `${p.name.toUpperCase().slice(0, compact ? 8 : 10)}:`;
-    ctx.fillText(label, anchor.x, plaqueY + (compact ? 7 : 10));
-
-    ctx.fillStyle = '#fff5e4';
-    ctx.font = compact ? '800 8.5px Inter, sans-serif' : '800 10.5px Inter, sans-serif';
-    ctx.fillText(`${p.remainingMagnets} LEFT`, anchor.x, plaqueY + (compact ? 16 : 22));
-    ctx.restore();
+    const plaque = getPlaqueSprite(compact, label, p.remainingMagnets, isActive);
+    ctx.drawImage(plaque, anchor.x - plaqueW / 2, plaqueY, plaqueW, plaqueH);
   });
 }

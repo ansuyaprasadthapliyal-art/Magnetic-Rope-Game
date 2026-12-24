@@ -480,6 +480,20 @@
 
 ---
 
+## Lag & Lost-Placement Fix Plan (Proposed December 22, 2026)
+- **User reports:** heavy lag; a magnet often needs 2-3 taps or disappears; several in-game bugs.
+- **Verified root causes (read-only):**
+  - Main-thread physics: offline drops run the full `placeMagnetAndSimulate` in `App.executeOfflinePlacement`; online opponent prediction runs a full simulation in `RemoteMatchClient.maybePredictOpponentPlacement`; the bot Web Worker is built but NOT deployed, so production HARD search still blocks the UI.
+  - Rendering: the full-screen tabletop texture is blitted every frame (`ArenaCanvas.tsx` render loop -> `woodTableRenderer.draw`) at DPR up to 2, plus `getBoundingClientRect()` every frame.
+  - Placement input locks: `pendingDropRef` blocks new drops for up to 2.5s (`ArenaCanvas.tsx` lines ~685/715/723) and `sendPlaceMagnet` returns early while `placeInFlight` (`RemoteMatchClient.ts:1206`), cleared only by MATCH_UPDATE / relay close / 2.5s fallback.
+  - Stale snapshot rollback: `applyPolledState` guards only `matchSeq` (`RemoteMatchClient.ts:963`), which does not change within a match, so a poll started before a placement can repaint the older board after MATCH_UPDATE -> the magnet "disappears".
+  - Blind retry: any `ACTION_REJECTED` with a pending place body re-submits the placement over HTTP (`RemoteMatchClient.ts:747-760`), and a late fallback can duplicate a successful relay place.
+  - Touch drop uses the release point + 64-unit thumb offset, so a slight lift outside the rope silently cancels.
+- **Proposed plan:** (1) placement reliability: visual-only optimistic layer, per-turn debounce instead of a hard lock, monotonic snapshot guard, typed rejections with matching retry, touch aim anchor; (2) lag: deploy the bot worker, move opponent prediction into it, static tabletop layer, ResizeObserver layout, verify with a performance trace; (3) exception fixes and regression tests; (4) typecheck/test/build + 320px/desktop browser repro + two-device QA.
+- **Status:** PROPOSED, awaiting approval. No code changed.
+
+---
+
 ## Mobile Nav Bar Equal Spacing & Single-Circle Icons (Fixed December 20, 2026)
 - **Root Cause:**
   1. `.dosely-snav__items` had `flex: 1` inside `.dosely-snav` (`display: flex`), forcing a 50%/50% split between the `Main Menu` group (3 items) and `Compete` group (2 visible items on mobile), crowding the left 3 tabs (`Home`, `Customize`, `Daily Tasks`).
@@ -640,3 +654,108 @@
 - **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`90/90`), and build PASS.
 - **Deploy:** Worker `4533895e-16b1-4f4f-acdf-01b5c12db155`; Pages `https://8516290b.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
 - **Next:** Run `ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;` in Neon SQL Editor, verify live, and push to GitHub when ready.
+
+---
+
+## Online Placement & Lag Fixes - Batch 1 (Implemented December 22, 2026)
+- **User repro:** online multiplayer + private room on laptop Chrome: heavy lag, a magnet needs 2-3 taps, sometimes disappears.
+- **Fixed:**
+  - Stale snapshot rollback: new `apps/web/src/engine/stateSync.ts` (`checkSnapshotOrder`) rejects an older turn from the same round/phase while still accepting rematches and the final FINISHED snapshot; `RemoteMatchClient.applyPolledState` uses it (6 tests in `apps/web/test/stateSync.test.ts`).
+  - Pending magnet is visual-only: `ArenaCanvas.tsx` clears it on the next pointer-down, it no longer blocks new drops, and it expires after 1.2s.
+  - `sendPlaceMagnet` uses a 500ms debounce instead of a hard lock; the fallback timer is 1.5s.
+  - The DO now sends `INPUT_ACCEPTED`/`INPUT_REJECTED` to the sender too, so `RemoteMatchClient` releases the send lock as soon as the input is accepted (or rejected) instead of waiting for MATCH_UPDATE.
+  - `ACTION_REJECTED` no longer blindly re-submits a placement over HTTP: only transport-level reasons (`AUTH_REQUIRED`, `ROOM_STATE_UNAVAILABLE`, `ROOM_BUSY`, `LOCK_TIMEOUT`) retry; game-logic rejections clear the pending attempt.
+  - Lag: the tabletop texture moved from a per-frame full-screen blit to a cached CSS background (`WoodTableRenderer.getSurfaceDataUrl`); the canvas now just clears and draws dynamic content.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 96); `npm.cmd run build` PASS (`/assets/index-B53D-dfa.js`; worker chunk `botWorker-BUold0zN.js`). Browser check at 800x537: wood renders from the static layer, a normal drop was accepted (9/10) and the turn advanced.
+- **Done in Batch 2:** moving online opponent prediction into the worker; ResizeObserver layout cache.
+- **Status:** DEPLOYED December 22, 2026 - Worker `cd38240e-77dd-4e5e-b437-34c36d84e8f3`; Pages `https://99da28c5.magnetic-rope-game.pages.dev`; canonical site serves `/assets/index-BrFXXXzp.js`; Worker `/health` 200.
+
+---
+
+## Perf Batch 2: Physics Worker + ResizeObserver (Implemented December 22, 2026)
+- **Physics worker:** `apps/web/src/workers/botWorker.ts` renamed to `physicsWorker.ts` with typed `BOT` and `PREDICT` requests. New `apps/web/src/engine/predictSimulation.ts` mirrors the authoritative turn simulation (same hash, clusters and keyframes) and is unit-tested (2 tests).
+- **Opponent prediction off-thread:** `RemoteMatchClient.maybePredictOpponentPlacement` now posts `PREDICT` to a dedicated worker and applies the predicted animation from the response; the authoritative `MATCH_UPDATE` still dedupes by `finalStateHash`. Without a worker the replay is skipped (the authoritative update still animates).
+- **Layout cache:** `ArenaCanvas` caches its size via `ResizeObserver` instead of calling `getBoundingClientRect()` every animation frame.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 98); `npm.cmd run build` PASS (`/assets/index-BrFXXXzp.js`; worker `/assets/physicsWorker-ypxDGmVA.js`). Live 2P bot match confirmed the worker path (both reserves 9/10, turn returned).
+- **Status:** DEPLOYED December 22, 2026 with the Batch 1 release (Worker `cd38240e-77dd-4e5e-b437-34c36d84e8f3`; Pages `https://99da28c5.magnetic-rope-game.pages.dev`).
+
+---
+
+## Perf Tier 2: Dirty-Frame Rendering & Draw Caches (Implemented December 22, 2026)
+- **Dirty-frame gate (`apps/web/src/components/ArenaCanvas.tsx`):** the RAF loop now skips painting unless something changed - interpolator/juice active, pointer aiming, opponent ghost easing, snap flashes, shake, pending pulse, rope drawing, canvas resize, or a relevant prop change (world, players, active index, selected variant, canInteract, drawRopeMode, opponent drag). Measured in the live app: **0 canvas clears/sec idle vs 61/sec while aiming**.
+- **Reserve plaque cache (`HematitePieceRenderer.ts`):** the static plaque (rounded rect + label + count) is pre-rendered once per unique state at DPR and blitted afterwards.
+- **Rope quality option (`BraidedRopeRenderer.ts`):** `simple` mode skips the braid-texture and specular passes on coarse-pointer devices.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 98); `npm.cmd run build` PASS (`/assets/index-Da4Uzkuy.js`).
+- **Status:** DEPLOYED December 22, 2026 to Pages (`https://a4642a74.magnetic-rope-game.pages.dev`); canonical site serves `/assets/index-Da4Uzkuy.js`. Worker unchanged (`cd38240e-77dd-4e5e-b437-34c36d84e8f3`).
+
+---
+
+## Perf Tier 3: React Timer Isolation & Code Splitting (Implemented December 22, 2026)
+- `ActiveMatchHUD.tsx` now owns the online turn countdown (`timerDeadlineMs` + `getServerNowMs`), so `App` no longer re-renders the whole match tree every second; the offline countdown keeps the existing `timerSec` path.
+- Removed the `onlineTimerSec` state and its 1s interval from `App.tsx`.
+- `TabScreens` (Solo/Achievements/Collection/Profile) and `RankLadderScreen` are `React.lazy` chunks behind one `Suspense` boundary. Main bundle 437.6 kB -> 401.8 kB (gzip 130.6 -> 123.1 kB); non-home tabs load on demand.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd --workspace @mrg/web test` PASS (98/98); `npm.cmd run build` PASS (`/assets/index-D29hf0aB.js`; lazy chunks `TabScreens-Ckc77syL.js`, `RankLadderScreen-COXMY7G_.js`). Browser check: the Customize tab lazy-loads and the offline HUD countdown ticks 24 -> 23.
+- **Status:** DEPLOYED December 22, 2026 to Pages (`https://8c057ec1.magnetic-rope-game.pages.dev`); canonical site serves `/assets/index-D29hf0aB.js`.
+
+---
+
+## Perf Tier 4: Adaptive REST Polling (Implemented December 22, 2026)
+- **New `apps/web/src/engine/pollSchedule.ts`** (`nextPollDelayMs`) with `apps/web/test/pollSchedule.test.ts` (4 tests): hidden tab 5000ms, opponent turn 450ms, my turn 1200ms, STARTING 600ms, lobby/finished 900ms, and failure backoff `650 * (n+1)` capped at 5000ms.
+- **`RemoteMatchClient`:** polls are scheduled with `setTimeout` instead of a fixed 650ms interval, rescheduled in the request `finally`, woken immediately on visibility/online events, and stopped on room end. Timers are cleared on disconnect.
+- **Delta payloads assessed and deferred:** `/state` already returns 204 when nothing changed, so the full snapshot only ships on real changes; a versioned patch protocol across Worker + legacy server + client is high risk for a small byte win.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd --workspace @mrg/web test` PASS (102/102); `npm.cmd run build` PASS (`/assets/index-DRsWYvBR.js`).
+- **Status:** DEPLOYED December 22, 2026 to Pages (`https://acf34ea6.magnetic-rope-game.pages.dev`); canonical site serves `/assets/index-DRsWYvBR.js`.
+
+---
+
+## Perf Tier 5: Asset & Load-Time Audit (Implemented December 22, 2026)
+- **Service worker (`apps/web/public/sw.js`):** `CACHE_VERSION` bumped `mrg-pwa-v6` -> `v7`; runtime caching now skips `/assets/ranks/*` and any video (`mp4/webm/mov/m4v`), so the ~46 MB of rank badges/videos plus hero loops are handled by the HTTP cache instead of growing the SW cache without bound; added an 80-entry runtime-cache cap.
+- **Headers (`apps/web/public/_headers`):** explicit `no-cache` for `/sw.js` and a 1h cache for the manifest; rank folders keep their immutable 1-year caching.
+- **SEO correctness (`apps/web/index.html`):** the canonical link, `og:url` and JSON-LD URLs still pointed at the legacy Vercel domain; they now point at `https://magnetic-rope-game.pages.dev/`.
+- **Network hints:** added preconnect + dns-prefetch for the Cloudflare Worker origin (Google Fonts were already preconnected with `display=swap`).
+- **Audit results:** the SW precache list is only 8 shell assets (rank media is not precached); every manifest icon exists including `icon-maskable-512.png`; the main bundle is 402.5 kB (123.3 kB gzip) with `TabScreens`/`RankLadderScreen` lazy chunks.
+- **Verification:** `npm.cmd run typecheck` PASS; `npm.cmd test` PASS (physics 14, shared 14, server 3, web 102); `npm.cmd run build` PASS (`/assets/index-DRsWYvBR.js`; index.html 5.88 kB).
+- **Status:** DEPLOYED December 22, 2026 to Pages (`https://187b5f8d.magnetic-rope-game.pages.dev`). Live checks: canonical `https://magnetic-rope-game.pages.dev/`, Worker preconnect present, `sw.js` is `mrg-pwa-v7` with `Cache-Control: no-cache`, Worker `/health` 200.
+
+---
+
+## Phase A — Authoritative Ranks in Lobby & Player Search (Deployed December 24, 2026)
+- **`packages/shared/src/index.ts`:** Added optional `level?: number` to `PlayerSlot`.
+- **`apps/cf-ws/src/progression-store.ts`:** Exported `readPlayerLevel(deps, userId)` helper (defaults safely to `1`).
+- **`apps/cf-ws/src/routes/rooms.ts` & `matchmaking.ts`:** Populated `level` on room create, join/rejoin, and matchmaking pair.
+- **`apps/cf-ws/src/routes/players.ts`:** Attached `level` to each search result (bumped cache key to `search:players:v3:<norm>:<limit>`).
+- **`apps/web/src/screens/PrivateLobbyScreen.tsx`:** Removed `TODO` and rendered every player's real rank badge + `Lv.<n> <Rank>` using `p.level`.
+- **`apps/web/src/screens/TabScreens.tsx`:** Rendered each searched player's real rank badge + `Lv.<n>` beside their `W/L` and `MMR`.
+- **Verification:** `@mrg/shared` build PASS; `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`102/102`), and build PASS (`dist/assets/index-BrRoBJtA.js`).
+- **Deploy:** Worker `5093f710-d4e6-4fa0-a5d0-d4fc79931cc5`; Pages `https://6ed77bf4.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Phase C — Shared `apiConfig` Helper & Dead-Code Cleanup (Deployed December 24, 2026)
+- **New `apps/web/src/engine/apiConfig.ts`:** Extracted `CF_WORKER_URL` and `getDefaultApiBase()` from duplicated definitions in `App.tsx` and `TabScreens.tsx`.
+- **Removed unused files:** `apps/web/src/components/VariantSelector.tsx`, 5 unreferenced legacy icons (`public/icons/nav-{play,profile,puzzle,rooms,themes}.png`), and legacy `apps/web/public/magnets/` (`stone-0..9.png`; active skins use `/assets/magnets/*.png`).
+- **Verification:** `@mrg/web` typecheck, test (`102/102`), and build PASS (`dist/assets/index-BKJneZUg.js`).
+- **Deploy:** Cloudflare Pages `https://6a16084d.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Phase B — Direct Player-to-Player Room Invites (Deployed December 24, 2026)
+- **Worker API (`apps/cf-ws/src/routes/invites.ts`, registered in `index.ts`):**
+  - `POST /v1/invites`: Google-authenticated sender sends a direct invite (`{ targetUserId, roomCode }`); blocks self-invite, deduplicates same sender+room, stores in Upstash Redis (`invite:inbox:<targetUserId>`, max 10 active, 5-min TTL — **$0** extra).
+  - `GET /v1/invites`: returns non-expired pending invites (sender name, avatar, authoritative `level`, `roomCode`).
+  - `POST /v1/invites/:id/respond`: `ACCEPT` (removes invite, returns `roomCode`) or `DECLINE`.
+- **Frontend:**
+  - `apps/web/src/engine/invites.ts`: typed client helpers (`sendRoomInvite`, `fetchPendingInvites`, `respondToInvite`).
+  - `apps/web/src/engine/RemoteMatchClient.ts`: added `sessionToken` getter.
+  - `apps/web/src/screens/TabScreens.tsx`: `Invite` button on Search Player rows sends a real direct invite (`Sent ✓`), disables self-invite (`You`).
+  - `apps/web/src/screens/HomeHubScreen.tsx`: Notification bell badge includes pending invites; modal renders **Room Invites** section with avatar, rank, room code, and **Accept & Join / Decline** buttons.
+  - `apps/web/src/App.tsx`: polls `GET /v1/invites` every 12s while signed in on the hub (paused when hidden), creates room + dispatches invite via `handleInvitePlayer`, and handles accept/decline.
+- **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`102/102`), and build PASS (`dist/assets/index-w80k7Mvk.js`).
+- **Deploy:** Worker `1cae601a-7756-44be-a0f3-c0a7a0e58ab1`; Pages `https://de7930d0.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
+## Phase E — GitHub Actions CI (Implemented December 24, 2026)
+- **New `.github/workflows/ci.yml`:** Runs on every push/PR to `main` (Node 22, npm cache, concurrency cancel-in-progress): `npm ci` → `npm run build` → `npm run typecheck` → `npm test` (`$0` free tier).
+- **Local Verification:** Full CI pipeline PASS across all 6 workspaces (`@mrg/physics` 14/14, `@mrg/shared` 14/14, `@mrg/server` 3/3, `@mrg/web` 102/102 = **133/133 tests**).
+- **Next:** Phase D (incremental split of `App.tsx`, `styles.css`, and `TabScreens.tsx`) → Phase F (`HARD` bot benchmark & iterative deepening).
