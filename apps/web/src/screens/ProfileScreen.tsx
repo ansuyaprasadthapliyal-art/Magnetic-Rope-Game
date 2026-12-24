@@ -364,6 +364,7 @@ export const ProfileScreen: React.FC<{
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Sound effects"
                     aria-checked={progression.soundEnabled}
                     className={`profile-switch ${progression.soundEnabled ? 'is-on' : ''}`}
                     onClick={onToggleSound}
@@ -372,10 +373,11 @@ export const ProfileScreen: React.FC<{
                   </button>
                 </div>
                 <div className="profile-toggle-row">
-                  <span>🎵 Music</span>
+                  <span>🎵 Music <small style={{ opacity: 0.65, fontSize: '0.68rem' }}>(Soon)</small></span>
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Background music preference (coming soon)"
                     aria-checked={profileExtras.musicEnabled}
                     className={`profile-switch ${profileExtras.musicEnabled ? 'is-on' : ''}`}
                     onClick={() => onUpdateExtras({ musicEnabled: !profileExtras.musicEnabled })}
@@ -384,10 +386,11 @@ export const ProfileScreen: React.FC<{
                   </button>
                 </div>
                 <div className="profile-toggle-row">
-                  <span>🔔 Notifications</span>
+                  <span>📳 Haptics</span>
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Haptics and vibration feedback"
                     aria-checked={progression.hapticsEnabled}
                     className={`profile-switch ${progression.hapticsEnabled ? 'is-on' : ''}`}
                     onClick={onToggleNotifications}
@@ -400,6 +403,7 @@ export const ProfileScreen: React.FC<{
                   <button
                     type="button"
                     role="switch"
+                    aria-label="Public profile visibility"
                     aria-checked={profileExtras.publicProfile}
                     className={`profile-switch ${profileExtras.publicProfile ? 'is-on' : ''}`}
                     onClick={() => onUpdateExtras({ publicProfile: !profileExtras.publicProfile })}
@@ -712,29 +716,34 @@ export const ProfileScreen: React.FC<{
                     }}
                     onClick={() => setShowDeleteConfirm(true)}
                   >
-                    Delete Account
+                    Reset Local Progress
                   </button>
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn-cream"
-                      style={{ padding: '5px 10px', fontSize: '0.72rem', color: '#B91C1C', borderColor: '#F87171' }}
-                      onClick={() => {
-                        setShowDeleteConfirm(false);
-                        onDeleteAccount();
-                      }}
-                    >
-                      Confirm Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-cream"
-                      style={{ padding: '5px 10px', fontSize: '0.72rem' }}
-                      onClick={() => setShowDeleteConfirm(false)}
-                    >
-                      Cancel
-                    </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                    <span style={{ fontSize: '0.68rem', color: '#7F1D1D', fontWeight: 600 }}>
+                      Clears local device data &amp; signs out (remote account is kept).
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn-cream"
+                        style={{ padding: '5px 10px', fontSize: '0.72rem', color: '#B91C1C', borderColor: '#F87171' }}
+                        onClick={() => {
+                          setShowDeleteConfirm(false);
+                          onDeleteAccount();
+                        }}
+                      >
+                        Confirm Reset
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-cream"
+                        style={{ padding: '5px 10px', fontSize: '0.72rem' }}
+                        onClick={() => setShowDeleteConfirm(false)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

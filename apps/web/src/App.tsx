@@ -1646,6 +1646,7 @@ export const App: React.FC = () => {
       <BottomNavBar
         activeTab={activeTab}
         dailyBadgeCount={dailyBadgeCount}
+        isAuthenticated={authUser?.provider === 'GOOGLE'}
         onSelectTab={(tab) => {
           if (tab === 'ROOMS' && !requireGoogleForOnline('Private Custom Rooms')) {
             return;

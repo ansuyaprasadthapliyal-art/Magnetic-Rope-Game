@@ -140,6 +140,19 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
 
               <button
                 type="button"
+                className="pill-card hub-bell"
+                aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+                onClick={() => {
+                  setShowNotifs(true);
+                  setShowSettings(false);
+                }}
+              >
+                {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
+                <img src="/icons/notification-circle.png" alt="" className="circle-icon-img" />
+              </button>
+
+              <button
+                type="button"
                 className="pill-card hub-gear"
                 aria-label="Settings"
                 onClick={() => {
@@ -352,7 +365,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 type="button"
                 className="img-action-btn img-tile-btn"
                 aria-label="Local Play — Play with friends nearby"
-                onClick={onQuickStartPassAndPlay}
+                onClick={onOpenOfflineSetup}
               >
                 <img src="/assets/local-play-card.webp" alt="Local Play — Play with friends nearby" loading="eager" decoding="async" />
               </button>

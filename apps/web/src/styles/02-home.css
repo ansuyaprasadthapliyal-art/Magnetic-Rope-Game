@@ -237,6 +237,7 @@
   color: #0E5B52;
 }
 
+.hub-mobile .hub-bell,
 .hub-mobile .hub-gear {
   flex: 0 0 44px;
   width: 44px;
@@ -250,6 +251,15 @@
   border-radius: 50%;
   box-shadow: 0 8px 20px rgba(3, 32, 36, 0.35);
   align-self: center;
+  position: relative;
+  overflow: visible;
+}
+
+.hub-mobile .hub-bell .mrg-nav-badge {
+  top: -3px;
+  right: -3px;
+  border-color: #FFFDF4;
+  z-index: 2;
 }
 
 .circle-icon-img {
@@ -764,9 +774,12 @@
   .hub-pill-plus {
     display: none;
   }
-  .hub-gear {
-    flex-basis: 42px;
-    width: 42px;
+  .hub-mobile .hub-bell,
+  .hub-mobile .hub-gear {
+    flex-basis: 38px;
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
   }
   .hub-tile {
     padding: 13px 10px;

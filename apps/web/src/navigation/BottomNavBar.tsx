@@ -8,6 +8,7 @@ interface BottomNavBarProps {
   onSelectTab: (tab: NavTab) => void;
   onExit?: () => void;
   dailyBadgeCount?: number;
+  isAuthenticated?: boolean;
 }
 
 interface NavItemDef {
@@ -33,8 +34,39 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onSelectTab,
   onExit,
   dailyBadgeCount = 0,
+  isAuthenticated = false,
 }) => {
   const [isRail, setIsRail] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const statusTitle = !isOnline
+    ? 'Offline'
+    : isAuthenticated
+      ? 'Online · Live'
+      : 'Guest · Local';
+  const statusSubtitle = !isOnline
+    ? 'Local Play available'
+    : isAuthenticated
+      ? 'Ready to play'
+      : 'Sign in for online';
+  const statusDotColor = !isOnline
+    ? '#F59E0B'
+    : isAuthenticated
+      ? undefined
+      : '#94A3B8';
 
   // Dosely `[` keyboard shortcut to toggle sidebar rail mode
   useEffect(() => {
@@ -157,11 +189,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
       <div className="dosely-side__foot">
         <div className="dosely-side__open">
           <span className="dosely-open-dot-wrap" aria-hidden="true">
-            <span className="dosely-open-dot" />
+            <span
+              className="dosely-open-dot"
+              style={statusDotColor ? { background: statusDotColor, boxShadow: 'none' } : undefined}
+            />
           </span>
           <span className="dosely-open-text">
-            <strong>Online · Live</strong>
-            <small>Ready to play</small>
+            <strong>{statusTitle}</strong>
+            <small>{statusSubtitle}</small>
           </span>
         </div>
 
