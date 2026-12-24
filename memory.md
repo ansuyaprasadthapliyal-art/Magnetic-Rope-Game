@@ -793,3 +793,10 @@
 - **Verification:** `@mrg/web` typecheck, test (`102/102`), and build PASS — emitted CSS bundle is **byte-for-byte identical** (`dist/assets/index-izdLp8ic.css`, `55.20 kB`, gzip `11.71 kB`).
 - **Decision:** Skipped Cloudflare R2 Private Asset Vault to stay 100% card-free / `$0` extra (Cloudflare R2 prompts for a payment method on file).
 - **Next:** Phase D Slice 3 (extract hooks from `App.tsx`: `useBotWorker`, `useInvites`, etc.) or final live 2-device QA.
+
+---
+
+## Phase D (Slice 3) — Extract `useRoomInvites` Hook (December 24, 2026)
+- **New `apps/web/src/hooks/useRoomInvites.ts`:** Extracted `pendingInvites` state, the 12s visibility-aware polling `useEffect`, and `handleInvitePlayer`, `handleAcceptInvite`, `handleDeclineInvite` callbacks from `apps/web/src/App.tsx` (trimmed `App.tsx` from `2,224` to `2,162` lines, `-62` net lines) with no behavior changes.
+- **Verification:** `@mrg/web` typecheck PASS, tests PASS (8 files, `102/102`), and production build PASS (`dist/assets/index-BrSdIV6m.js`, `408.10 kB`, gzip `125.04 kB`).
+- **Next:** Optional Phase D Slice 4 (`useBotWorker` / `useOfflineMatch` extraction from `App.tsx`) or final live 2-device QA.
