@@ -30,8 +30,8 @@ interface BotProfile {
   gridDivisions: number;
   /** How many top safe moves get full opponent minimax scoring (HARD). */
   minimaxTopK: number;
-  /** Whether to verify the opponent's safest spot with a real rollout. */
-  verifyBestReply: boolean;
+  /** How many of the opponent's safest-looking replies to verify with a real rollout. */
+  verifyTopReplies: number;
 }
 
 const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
@@ -44,7 +44,7 @@ const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
     tensionWeight: 0,
     gridDivisions: 0,
     minimaxTopK: 0,
-    verifyBestReply: false,
+    verifyTopReplies: 0,
   },
   // Medium avoids snaps reliably and likes moderately tense (but settled) spots.
   MEDIUM: {
@@ -55,18 +55,18 @@ const BOT_PROFILES: Record<BotDifficulty, BotProfile> = {
     tensionWeight: 0.45,
     gridDivisions: 5,
     minimaxTopK: 0,
-    verifyBestReply: false,
+    verifyTopReplies: 0,
   },
-  // Hard ("Apex") uses full-board grid + tactical rings + 2-ply minimax to choke out safe area.
+  // Hard ("Apex") uses full-board grid + tactical rings + 2-ply multi-reply minimax.
   HARD: {
     attempts: 72,
-    primarySims: 28,
+    primarySims: 30,
     maxTicks: 200,
     blunderChance: 0,
     tensionWeight: 0.25,
     gridDivisions: 7,
     minimaxTopK: 10,
-    verifyBestReply: true,
+    verifyTopReplies: 3,
   },
 };
 
@@ -248,7 +248,7 @@ function rolloutMove(
 function minimaxBoardScore(
   postWorld: WorldState,
   opponentId: string,
-  verifyBestReply: boolean,
+  verifyTopReplies: number,
   maxTicks: number
 ): number {
   const spots = sampleGrid(postWorld, 7);
@@ -258,24 +258,23 @@ function minimaxBoardScore(
   let safeCount = 0;
   let criticalCount = 0;
   let tensionSum = 0;
-  let minTension = Number.POSITIVE_INFINITY;
-  let safestSpot: Candidate = spots[0];
+  const scoredSpots: Array<{ spot: Candidate; tension: number }> = [];
 
   for (const spot of spots) {
     const tension = fromFp(
       evaluateMagneticTensionAt(postWorld, { x: spot.xFp, y: spot.yFp }).netForceMagFp
     );
     tensionSum += tension;
-    if (tension < minTension) {
-      minTension = tension;
-      safestSpot = spot;
-    }
+    scoredSpots.push({ spot, tension });
     if (tension >= threshold) {
       criticalCount += 1;
     } else {
       safeCount += 1;
     }
   }
+
+  scoredSpots.sort((a, b) => a.tension - b.tension);
+  const minTension = scoredSpots[0].tension;
 
   const total = spots.length;
   const dangerRatio = criticalCount / total;
@@ -292,12 +291,21 @@ function minimaxBoardScore(
     score += 10_000;
   }
 
-  // Optional 1-move simulation check on the opponent's safest-looking reply.
-  // If even their best escape ACTUALLY snaps, this move is a forced trap!
-  if (verifyBestReply) {
-    const reply = rolloutMove(postWorld, opponentId, safestSpot, maxTicks);
-    if (reply.snapped > 0) {
-      score += 18_000;
+  // Simulate the opponent's top safest-looking replies. Each reply that actually snaps
+  // earns a trap bonus; snapping ALL checked replies means a forced trap / checkmate!
+  if (verifyTopReplies > 0) {
+    const toCheck = scoredSpots.slice(0, Math.min(verifyTopReplies, scoredSpots.length));
+    let trappedCount = 0;
+    for (const entry of toCheck) {
+      const reply = rolloutMove(postWorld, opponentId, entry.spot, maxTicks);
+      if (reply.snapped > 0) {
+        trappedCount += 1;
+      }
+    }
+    if (trappedCount === toCheck.length) {
+      score += 22_000;
+    } else if (trappedCount > 0) {
+      score += trappedCount * 5_500;
     }
   }
 
@@ -397,7 +405,7 @@ export function chooseBotPlacement(
       move.score += minimaxBoardScore(
         move.postWorld,
         opponentId,
-        profile.verifyBestReply,
+        profile.verifyTopReplies,
         profile.maxTicks
       );
     }

@@ -764,4 +764,11 @@
 ## Phase D (Slice 1) — Split `TabScreens.tsx` into Focused Modules (Pushed December 24, 2026)
 - Split the `1,322`-line `apps/web/src/screens/TabScreens.tsx` into 4 dedicated files (`SoloScreen.tsx`, `AchievementsScreen.tsx`, `CollectionScreen.tsx`, `ProfileScreen.tsx`) with `TabScreens.tsx` kept as a 4-line re-export barrel so lazy imports stay unchanged.
 - **Verification:** `@mrg/web` typecheck, test (`102/102`), and build PASS (`TabScreens-DpIiQlyM.js`).
-- **Next:** Phase D Slice 2 (split `App.tsx` hooks / `styles.css` modules) or Phase F (`HARD` bot benchmark & iterative deepening).
+
+---
+
+## Phase F — `HARD` Bot Multi-Reply Minimax & Self-Play Benchmark (Deployed December 24, 2026)
+- **`packages/physics/src/ai/botEvaluator.ts`:** Upgraded `HARD` (`primarySims: 30`, `verifyTopReplies: 3`) to simulate the opponent's **top 3 safest-looking replies** instead of only 1, granting a forced-trap bonus when all checked replies snap. Stays strictly deterministic.
+- **`packages/physics/test/botBenchmark.test.ts`:** Added seeded headless self-play benchmark verifying `HARD` outperforms `EASY` without stalling.
+- **Verification:** `@mrg/physics` build & test PASS (15/15 including `botBenchmark.test.ts`); `@mrg/web` build PASS (`dist/assets/index-Cov-VaXM.js`, `physicsWorker-Bnhoyt3K.js`).
+- **Next:** Play-test the upgraded `HARD` bot live; optional future Phase D Slice 2 (split `App.tsx` / `styles.css`).
