@@ -755,7 +755,13 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     };
   };
 
+  const cancelRopeDraw = () => {
+    isDrawingRopeRef.current = false;
+    drawPathRef.current = [];
+  };
+
   const cancelPointerAim = () => {
+    cancelRopeDraw();
     pointerWorldRef.current.active = false;
     pointerWorldRef.current.zLift = 0;
     tensionHapticFiredRef.current = false;
@@ -764,7 +770,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && pointerWorldRef.current.active) {
+      if (ev.key === 'Escape' && (pointerWorldRef.current.active || isDrawingRopeRef.current)) {
         cancelPointerAim();
       }
     };
@@ -880,6 +886,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         cancelPointerAim();
       }}
       onPointerCancel={cancelPointerAim}
+      onLostPointerCapture={cancelPointerAim}
       style={{
         width: '100%',
         height: '100%',

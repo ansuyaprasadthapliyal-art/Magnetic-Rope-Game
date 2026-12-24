@@ -1,4 +1,6 @@
-const CACHE_VERSION = 'mrg-pwa-v7';
+const SHELL_CACHE = 'mrg-shell-v8';
+const RUNTIME_CACHE = 'mrg-runtime-v8';
+const VALID_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
 const MAX_RUNTIME_ENTRIES = 80;
 const APP_SHELL_ASSETS = [
   '/',
@@ -13,7 +15,7 @@ const APP_SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(APP_SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(APP_SHELL_ASSETS)).then(() => self.skipWaiting())
   );
 });
 
@@ -21,7 +23,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key)));
+      await Promise.all(keys.filter((key) => !VALID_CACHES.has(key)).map((key) => caches.delete(key)));
       await self.clients.claim();
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clients) {
@@ -34,6 +36,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
+
+// Critical hashed JS/CSS chunks live in SHELL_CACHE so optional runtime assets can never evict them.
+function isCoreShellAsset(url) {
+  return url.pathname.startsWith('/assets/') && /\.(js|css)$/i.test(url.pathname);
+}
 
 // Large media (rank badges ~25 MB, rank videos ~22 MB, hero loops) is left to
 // the HTTP cache: copying it into the SW cache would grow without bound.
@@ -73,7 +80,7 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('/index.html', copy));
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
           }
           return response;
         })
@@ -90,10 +97,14 @@ self.addEventListener('fetch', (event) => {
       return fetch(request).then((response) => {
         if (response && response.ok && response.type === 'basic') {
           const copy = response.clone();
-          caches.open(CACHE_VERSION).then(async (cache) => {
-            await cache.put(request, copy);
-            await trimRuntimeCache(cache);
-          });
+          if (isCoreShellAsset(url)) {
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+          } else {
+            caches.open(RUNTIME_CACHE).then(async (cache) => {
+              await cache.put(request, copy);
+              await trimRuntimeCache(cache);
+            });
+          }
         }
         return response;
       });

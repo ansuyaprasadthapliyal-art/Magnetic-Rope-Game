@@ -19,6 +19,7 @@ export interface UseBotWorkerOptions {
   interpolatorRef: MutableRefObject<KeyframeInterpolator>;
   juiceRef: MutableRefObject<JuiceAnimator>;
   botDifficulty: BotDifficulty;
+  resetSeq?: number;
 }
 
 /**
@@ -34,6 +35,7 @@ export function useBotWorker({
   interpolatorRef,
   juiceRef,
   botDifficulty,
+  resetSeq = 0,
 }: UseBotWorkerOptions): void {
   const botWorkerRef = useRef<Worker | null>(null);
   const botRequestSeqRef = useRef(0);
@@ -116,7 +118,7 @@ export function useBotWorker({
       window.clearTimeout(botRequestTimerRef.current);
       botRequestTimerRef.current = null;
     }
-  }, [engine]);
+  }, [engine, resetSeq]);
 
   // AI bot turn execution
   const botTurnNumber = engine?.world.turnNumber ?? -1;

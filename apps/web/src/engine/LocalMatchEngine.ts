@@ -159,6 +159,7 @@ export class LocalMatchEngine {
     this.players = this.players.map((p) => ({
       ...p,
       remainingMagnets: this.config.magnetsPerPlayer,
+      variantUses: undefined,
     }));
     this.world = createInitialWorldState(this.config.ropeSize, this.config.surface);
     this.activePlayerIndex = 0;

@@ -1073,6 +1073,20 @@ export const App: React.FC = () => {
   engineRef.current = engine;
   executeOfflinePlacementRef.current = executeOfflinePlacement;
 
+  const [offlineResetSeq, setOfflineResetSeq] = useState(0);
+
+  const resetOfflineMatch = (label: 'Reset' | 'Rematch') => {
+    if (!engine) return;
+    interpolatorRef.current = new KeyframeInterpolator();
+    juiceRef.current.reset();
+    pendingOfflineOutcomeRef.current = null;
+    setLastSnapKeyframes(null);
+    engine.resetRematch();
+    setOfflineResetSeq((s) => s + 1);
+    setStatusBanner(`${label}! ${engine.activePlayer.name}'s turn.`);
+    forceUpdate();
+  };
+
   useBotWorker({
     inMatchMode,
     engine,
@@ -1081,6 +1095,7 @@ export const App: React.FC = () => {
     interpolatorRef,
     juiceRef,
     botDifficulty,
+    resetSeq: offlineResetSeq,
   });
 
   const toggleMute = () => {
@@ -1362,10 +1377,7 @@ export const App: React.FC = () => {
                 className="btn-cream"
                 onClick={() => {
                   setShowPauseModal(false);
-                  engine.resetRematch();
-                  setLastSnapKeyframes(null);
-                  setStatusBanner(`Reset! ${engine.activePlayer.name}'s turn.`);
-                  forceUpdate();
+                  resetOfflineMatch('Reset');
                 }}
               >
                 RESTART MATCH
@@ -1414,15 +1426,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn-copper"
-                onClick={() => {
-                  interpolatorRef.current = new KeyframeInterpolator();
-                  juiceRef.current.reset();
-                  pendingOfflineOutcomeRef.current = null;
-                  setLastSnapKeyframes(null);
-                  engine.resetRematch();
-                  setStatusBanner(`Rematch! ${engine.activePlayer.name}'s turn.`);
-                  forceUpdate();
-                }}
+                onClick={() => resetOfflineMatch('Rematch')}
               >
                 INSTANT REMATCH
               </button>

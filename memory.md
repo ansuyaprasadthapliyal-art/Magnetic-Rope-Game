@@ -822,3 +822,13 @@
   5. Desktop `Local Play` now opens `onOpenOfflineSetup` (2–6P setup modal), matching mobile.
   - **Verification & Deploy:** `@mrg/web` typecheck, tests (`102/102`), build (`dist/assets/index-DCPBO9uN.js`, `TabScreens-DekxjNxy.js`, `index-Bob9xg_C.css`) PASS. Deployed to `https://5b8901fb.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
   - **Next:** PR #1 Batch 2 (P2 reliability fixes: cancel rope draw cleanly, unified Restart/Rematch reset, reset `variantUses` on rematch, SW offline shell).
+
+---
+
+## PR #1 Batch 2 — All 4 P2 Reliability Fixes (December 24, 2026)
+1. **Cancel Custom Rope Draw (`apps/web/src/components/ArenaCanvas.tsx`):** Added `cancelRopeDraw()` called from `cancelPointerAim()`, `Escape` (even when `isDrawingRopeRef.current` is active), `onPointerCancel`, and `onLostPointerCapture` so interrupted strokes are never submitted.
+2. **Unified Restart / Rematch Reset (`apps/web/src/App.tsx`, `apps/web/src/hooks/useBotWorker.ts`):** Extracted `resetOfflineMatch(label)` clearing `interpolatorRef`, `juiceRef`, `pendingOfflineOutcomeRef`, `lastSnapKeyframes`, and incrementing `offlineResetSeq` so `useBotWorker` immediately cancels any in-flight worker request and watchdog timer. Reused for both **RESTART MATCH** and **INSTANT REMATCH**.
+3. **Reset `variantUses` on Rematch (`apps/web/src/engine/LocalMatchEngine.ts`):** Clears `variantUses: undefined` on each player slot inside `resetRematch()`.
+4. **Dedicated Service Worker Shell Cache (`apps/web/public/sw.js`):** Split `mrg-shell-v8` (app shell + hashed `/assets/*.{js,css}`) from bounded `mrg-runtime-v8` (`MAX_RUNTIME_ENTRIES = 80`) so optional assets can never evict critical offline bundles.
+- **Verification & Deploy:** `@mrg/web` typecheck, tests (`102/102`), build (`dist/assets/index-g0GsopEo.js`, `physicsWorker-BfR-nC5s.js`) PASS. Deployed to `https://d294374c.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** PR #1 Batch 3 (P3 polish: `Draw Rope Shape` positioning, first-turn hint + color-blind tension shapes, keyboard accessibility / `prefers-reduced-motion`) or live 2-device staging QA.
