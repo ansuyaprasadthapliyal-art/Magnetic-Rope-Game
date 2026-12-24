@@ -61,6 +61,7 @@ import { getReserveAnchorForPlayer, setActiveMagnetSkin } from './renderer/Hemat
 import { JuiceAnimator } from './renderer/JuiceAnimator';
 import { HomeHubScreen } from './screens/HomeHubScreen';
 import { getDefaultApiBase } from './engine/apiConfig';
+import { resetLocalGameProgress } from './engine/resetLocalGameProgress';
 import { useBotWorker } from './hooks/useBotWorker';
 import { useRoomInvites } from './hooks/useRoomInvites';
 import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
@@ -89,7 +90,7 @@ function formatCountdown(totalSec: number): string {
 
 export const App: React.FC = () => {
   const modality = useInputModality();
-  const [showIntro, setShowIntro] = useState(true);
+  const [showIntro, setShowIntro] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [activeTab, setActiveTab] = useState<NavTab>('PLAY');
   const [inMatchMode, setInMatchMode] = useState<'NONE' | 'OFFLINE' | 'ONLINE'>('NONE');
   const [showOfflineSetup, setShowOfflineSetup] = useState(false);
@@ -101,6 +102,7 @@ export const App: React.FC = () => {
   const [startReadyPending, setStartReadyPending] = useState(false);
   const [startNowMs, setStartNowMs] = useState(Date.now());
   const [drawRopeMode, setDrawRopeMode] = useState(false);
+  const [apiReachable, setApiReachable] = useState(false);
 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
   const [authGateMode, setAuthGateMode] = useState<'NONE' | 'GOOGLE_SIGNIN' | 'NAME_SETUP'>('NONE');
@@ -224,9 +226,45 @@ export const App: React.FC = () => {
     } else {
       setAuthGateMode('GOOGLE_SIGNIN');
     }
-    // Pre-warm Cloudflare Worker / API & Redis/Postgres pools during intro
-    void fetch(`${getDefaultApiBase()}/health`).catch(() => {});
+
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let request: AbortController | undefined;
+    const check = () => {
+      request?.abort();
+      request = undefined;
+      if (!navigator.onLine) {
+        setApiReachable(false);
+        return;
+      }
+      const current = new AbortController();
+      request = current;
+      const timeout = window.setTimeout(() => current.abort(), 5000);
+      void fetch(`${getDefaultApiBase()}/health`, { signal: current.signal, cache: 'no-store' })
+        .then(response => {
+          if (!controller.signal.aborted && request === current) setApiReachable(response.ok);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && request === current) setApiReachable(false);
+        })
+        .finally(() => window.clearTimeout(timeout));
+    };
+    check();
+    const heartbeat = authUser ? window.setInterval(() => {
+      if (!document.hidden) check();
+    }, 30_000) : undefined;
+    window.addEventListener('online', check);
+    window.addEventListener('offline', check);
+    return () => {
+      controller.abort();
+      request?.abort();
+      window.clearInterval(heartbeat);
+      window.removeEventListener('online', check);
+      window.removeEventListener('offline', check);
+    };
+  }, [authUser?.id]);
 
   // Surface a refresh prompt only when an already-open app receives a newer
   // build. Never auto-reload: that could interrupt a live match.
@@ -639,45 +677,11 @@ export const App: React.FC = () => {
     setShowPauseModal(false);
     setEngine(new LocalMatchEngine(config, players));
     setInMatchMode('OFFLINE');
-    setStatusBanner('Drag inside the rope and release to place.');
+    setDrawRopeMode(false);
+    setStatusBanner('Place inside the rope. Avoid snaps: collected magnets return to your reserve.');
   };
 
-  const quickStartPassAndPlay = () => {
-    const config: RoomConfig = {
-      ...DEFAULT_OFFLINE_CONFIG,
-      ropeSize,
-      surface,
-      magnetsPerPlayer,
-      turnTimerSec: turnTimerSec > 0 ? turnTimerSec : 25,
-      playerCap: 2,
-    };
-    const players: PlayerSlot[] = [
-      {
-        id: 'local-p1',
-        name: playerName || 'Player 1',
-        color: PLAYER_COLORS[0],
-        skinId: magnetSkins.equipped,
-        isBot: false,
-        mmr: 1000,
-        remainingMagnets: magnetsPerPlayer,
-        connected: true,
-        ready: true,
-        isHost: true,
-      },
-      {
-        id: 'local-p2',
-        name: 'Player 2',
-        color: PLAYER_COLORS[1],
-        isBot: false,
-        mmr: 1000,
-        remainingMagnets: magnetsPerPlayer,
-        connected: true,
-        ready: true,
-        isHost: false,
-      },
-    ];
-    startOfflineMatch(config, players, 'MEDIUM');
-  };
+
 
   const startBotMatch = (diff: BotDifficulty) => {
     const config: RoomConfig = {
@@ -989,7 +993,7 @@ export const App: React.FC = () => {
   // Live 1s countdown timer + deterministic auto-drop for Local Pass & Play matches
   const localTurnKey =
     inMatchMode === 'OFFLINE' && engine && engine.phase === 'PLAYING'
-      ? `${engine.activePlayerIndex}:${engine.players.map((p) => p.remainingMagnets).join(',')}`
+      ? `${engine.world.turnNumber}:${engine.activePlayerIndex}:${engine.players.map((p) => p.remainingMagnets).join(',')}`
       : '';
   const localIsBotTurn = Boolean(engine?.activePlayer.isBot);
   const localIsAnimating = Boolean(engine?.isAnimatingTurn);
@@ -1081,6 +1085,9 @@ export const App: React.FC = () => {
     juiceRef.current.reset();
     pendingOfflineOutcomeRef.current = null;
     setLastSnapKeyframes(null);
+    localTurnTimerRef.current = { key: '', remaining: 0 };
+    setLocalTimerSec(engine.config.turnTimerSec || null);
+    setDrawRopeMode(false);
     engine.resetRematch();
     setOfflineResetSeq((s) => s + 1);
     setStatusBanner(`${label}! ${engine.activePlayer.name}'s turn.`);
@@ -1096,6 +1103,7 @@ export const App: React.FC = () => {
     juiceRef,
     botDifficulty,
     resetSeq: offlineResetSeq,
+    paused: showPauseModal,
   });
 
   const toggleMute = () => {
@@ -1261,7 +1269,7 @@ export const App: React.FC = () => {
   if (inMatchMode === 'OFFLINE' && engine) {
     const activePlayer = engine.activePlayer;
     const canHumanInteract =
-      engine.phase === 'PLAYING' && !engine.isAnimatingTurn && !activePlayer.isBot;
+      engine.phase === 'PLAYING' && !engine.isAnimatingTurn && !activePlayer.isBot && !showPauseModal;
 
     return (
       <div className="mrg-match-shell">
@@ -1292,6 +1300,7 @@ export const App: React.FC = () => {
         />
 
         <ArenaCanvas
+          key={offlineResetSeq}
           world={engine.world}
           surface={engine.config.surface}
           interpolator={interpolatorRef.current}
@@ -1498,7 +1507,7 @@ export const App: React.FC = () => {
           juiceAnimator={juiceRef.current}
           activePlayerColor={activeOnlinePlayer?.color ?? '#c89b54'}
           activePlayerIndex={activeIdx}
-          canInteract={Boolean(isMyTurn && !turnPaused)}
+          canInteract={Boolean(isMyTurn && !turnPaused && !showPauseModal)}
           selectedVariant="STANDARD"
           opponentDrag={remoteDrag}
           players={remoteSnap.players}
@@ -1651,6 +1660,7 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         dailyBadgeCount={dailyBadgeCount}
         isAuthenticated={authUser?.provider === 'GOOGLE'}
+        apiReachable={apiReachable}
         onSelectTab={(tab) => {
           if (tab === 'ROOMS' && !requireGoogleForOnline('Private Custom Rooms')) {
             return;
@@ -1679,7 +1689,7 @@ export const App: React.FC = () => {
             onChangeRopeSize={setRopeSize}
             onChangeTurnTimer={setTurnTimerSec}
             onOpenOfflineSetup={() => setShowOfflineSetup(true)}
-            onQuickStartPassAndPlay={quickStartPassAndPlay}
+            onlineReady={Boolean(authUser && apiReachable)}
             onStartQuickMatch={() => void handleQuickMatch()}
             onCreatePrivateRoom={() => void handleCreatePrivateRoom()}
             onJoinRoomCode={(code) => void handleJoinByCode(code)}
@@ -1949,7 +1959,7 @@ export const App: React.FC = () => {
             onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
             onLogout={handleLogout}
             onDeleteAccount={() => {
-              localStorage.clear();
+              resetLocalGameProgress(localStorage);
               handleLogout();
               window.location.reload();
             }}

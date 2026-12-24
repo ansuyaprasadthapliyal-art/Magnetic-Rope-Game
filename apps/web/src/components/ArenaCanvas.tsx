@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MAGNET_PROFILES,
   evaluateMagneticTensionAt,
@@ -107,6 +107,7 @@ interface ArenaCanvasProps {
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [keyboardStatus, setKeyboardStatus] = useState('');
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -787,14 +788,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     // hint only and must never lock the next drop.
     pendingDropRef.current = null;
     const { canInteract, interpolator, juiceAnimator, onDragPreview, drawRopeMode } = propsRef.current;
-    if (drawRopeMode) {
+    if (drawRopeMode && canInteract) {
       e.currentTarget.setPointerCapture(e.pointerId);
       const pt = toWorldCoords(e);
       drawPathRef.current = [{ x: pt.x, y: pt.y }];
       isDrawingRopeRef.current = true;
       return;
     }
-    if (!canInteract || interpolator.isActive || juiceAnimator.isCollecting) return;
+    if (drawRopeMode || !canInteract || interpolator.isActive || juiceAnimator.isCollecting) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = toWorldCoords(e);
     pointerWorldRef.current = {
@@ -852,27 +853,63 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
     if (e.button === 2 || !pointerWorldRef.current.active) return;
     const pt = toWorldCoords(e);
     cancelPointerAim();
-    const { canInteract, interpolator, juiceAnimator, validateCandidate, onPlaceMagnet, selectedVariant } =
+    placeAt(pt);
+  };
+
+  const placeAt = (pt: { x: number; y: number }) => {
+    const { canInteract, interpolator, juiceAnimator, validateCandidate, onPlaceMagnet, selectedVariant, drawRopeMode } =
       propsRef.current;
-    if (canInteract && !interpolator.isActive && !juiceAnimator.isCollecting) {
-      const xFp = toFp(pt.x);
-      const yFp = toFp(pt.y);
-      const variantId = selectedVariant ?? 'STANDARD';
-      if (validateCandidate(xFp, yFp, variantId).valid) {
-        pendingDropRef.current = {
-          x: pt.x,
-          y: pt.y,
-          expiresAt: performance.now() + 1200,
-          variantId,
-        };
-        onPlaceMagnet(xFp, yFp, variantId);
-      }
+    if (!canInteract || drawRopeMode || interpolator.isActive || juiceAnimator.isCollecting) return;
+    const xFp = toFp(pt.x);
+    const yFp = toFp(pt.y);
+    const variantId = selectedVariant ?? 'STANDARD';
+    const result = validateCandidate(xFp, yFp, variantId);
+    if (!result.valid) {
+      setKeyboardStatus('Invalid placement. Move the aim point inside the rope and away from other magnets.');
+      return;
     }
+    pendingDropRef.current = { x: pt.x, y: pt.y, expiresAt: performance.now() + 1200, variantId };
+    setKeyboardStatus('Magnet placed.');
+    onPlaceMagnet(xFp, yFp, variantId);
+  };
+
+  const handleKeyboardAim = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const current = propsRef.current;
+    if (event.key === 'Escape') {
+      cancelPointerAim();
+      setKeyboardStatus('Aim canceled.');
+      return;
+    }
+    if (!current.canInteract || current.drawRopeMode || current.interpolator.isActive || current.juiceAnimator.isCollecting) return;
+    const key = event.key;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(key)) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const layout = computeArenaLayout({ width: rect.width, height: rect.height, world: current.world, playerCount: current.players.length, yScale: TABLE_Y_SCALE });
+    const point = pointerWorldRef.current.active ? pointerWorldRef.current : layout.worldCenter;
+    if (key === 'Enter' || key === ' ') {
+      cancelPointerAim();
+      if (!event.repeat) placeAt(point);
+      return;
+    }
+    const step = event.shiftKey ? 4 : 20;
+    const x = Math.min(layout.worldCenter.x + layout.halfExtentX, Math.max(layout.worldCenter.x - layout.halfExtentX, point.x + (key === 'ArrowRight' ? step : key === 'ArrowLeft' ? -step : 0)));
+    const y = Math.min(layout.worldCenter.y + layout.halfExtentY, Math.max(layout.worldCenter.y - layout.halfExtentY, point.y + (key === 'ArrowDown' ? step : key === 'ArrowUp' ? -step : 0)));
+    pointerWorldRef.current = { x, y, active: true, zLift: 10 };
+    current.onDragPreview?.(toFp(x), toFp(y), true);
+    const result = current.validateCandidate(toFp(x), toFp(y), current.selectedVariant ?? 'STANDARD');
+    setKeyboardStatus(`Aim ${Math.round(x)}, ${Math.round(y)}. ${result.valid ? 'Valid placement' : 'Invalid placement'}.`);
   };
 
   return (
+    <>
+    <span className="arena-sr-only" aria-live="polite">{keyboardStatus}</span>
     <canvas
       ref={canvasRef}
+      tabIndex={props.canInteract && !props.drawRopeMode ? 0 : -1}
+      aria-label="Game board. Arrow keys aim, Enter places a magnet, Escape cancels. Hold Shift for smaller steps."
+      onKeyDown={handleKeyboardAim}
+      onBlur={cancelPointerAim}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -897,5 +934,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         cursor: props.drawRopeMode ? 'crosshair' : props.canInteract ? 'grab' : 'default',
       }}
     />
+    </>
   );
 };

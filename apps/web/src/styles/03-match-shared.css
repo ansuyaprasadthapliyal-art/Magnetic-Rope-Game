@@ -125,3 +125,15 @@
   font-weight: 900;
 }
 
+
+.arena-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.mrg-match-shell canvas:focus-visible {
+  outline: 3px solid #fef3c7;
+  outline-offset: -4px;
+}

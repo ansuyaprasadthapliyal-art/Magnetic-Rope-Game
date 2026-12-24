@@ -48,7 +48,7 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const showVideo = Boolean(videoUrls) && !videoFailed;
+  const showVideo = Boolean(videoUrls) && !videoFailed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const modalContent = (
     <div

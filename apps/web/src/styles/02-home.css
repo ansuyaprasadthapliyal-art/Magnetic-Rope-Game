@@ -1139,3 +1139,20 @@
   }
 }
 
+
+.hub-online-text {
+  display: flex;
+  min-height: 76px;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 20px;
+  background: #164e45;
+  border: 2px solid #a9e3cf;
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.hub-online-text small { font-size: .72rem; font-weight: 600; }

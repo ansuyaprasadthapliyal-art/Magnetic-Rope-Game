@@ -9,6 +9,7 @@ interface BottomNavBarProps {
   onExit?: () => void;
   dailyBadgeCount?: number;
   isAuthenticated?: boolean;
+  apiReachable?: boolean;
 }
 
 interface NavItemDef {
@@ -35,6 +36,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onExit,
   dailyBadgeCount = 0,
   isAuthenticated = false,
+  apiReachable = false,
 }) => {
   const [isRail, setIsRail] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
@@ -54,17 +56,17 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 
   const statusTitle = !isOnline
     ? 'Offline'
-    : isAuthenticated
+    : isAuthenticated && apiReachable
       ? 'Online · Live'
-      : 'Guest · Local';
+      : isAuthenticated ? 'Server unavailable' : 'Guest · Local';
   const statusSubtitle = !isOnline
     ? 'Local Play available'
-    : isAuthenticated
+    : isAuthenticated && apiReachable
       ? 'Ready to play'
-      : 'Sign in for online';
+      : isAuthenticated ? 'Local Play available' : 'Sign in for online';
   const statusDotColor = !isOnline
     ? '#F59E0B'
-    : isAuthenticated
+    : isAuthenticated && apiReachable
       ? undefined
       : '#94A3B8';
 
