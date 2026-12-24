@@ -648,13 +648,13 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         }
 
         if (dragValid) {
-          const cueLabel = isDanger ? 'DANGER' : isTense ? 'TENSE' : 'SAFE';
+          const cueLabel = isDanger ? '✕ DANGER' : isTense ? '▲ TENSE' : '● SAFE';
           const cueColor = isDanger ? '#f87171' : isTense ? '#fbbf24' : '#34d399';
           ctx.save();
           ctx.font = '800 10px Inter, system-ui, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillStyle = 'rgba(6, 20, 18, 0.78)';
-          const pillW = isDanger ? 52 : 42;
+          ctx.fillStyle = 'rgba(6, 20, 18, 0.84)';
+          const pillW = isDanger ? 64 : isTense ? 58 : 52;
           const pillY = dropScreenY + radius * TABLE_Y_SCALE + 10;
           ctx.beginPath();
           ctx.roundRect(dragX - pillW / 2, pillY - 9, pillW, 14, 7);

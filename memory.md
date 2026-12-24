@@ -832,3 +832,14 @@
 4. **Dedicated Service Worker Shell Cache (`apps/web/public/sw.js`):** Split `mrg-shell-v8` (app shell + hashed `/assets/*.{js,css}`) from bounded `mrg-runtime-v8` (`MAX_RUNTIME_ENTRIES = 80`) so optional assets can never evict critical offline bundles.
 - **Verification & Deploy:** `@mrg/web` typecheck, tests (`102/102`), build (`dist/assets/index-g0GsopEo.js`, `physicsWorker-BfR-nC5s.js`) PASS. Deployed to `https://d294374c.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
 - **Next:** PR #1 Batch 3 (P3 polish: `Draw Rope Shape` positioning, first-turn hint + color-blind tension shapes, keyboard accessibility / `prefers-reduced-motion`) or live 2-device staging QA.
+
+---
+
+## PR #1 Batch 3 — P3 Polish & Accessibility Fixes (December 25, 2026)
+1. **Color-Blind Tension Shapes (`apps/web/src/components/ArenaCanvas.tsx`):** Paired drag reticle cues with distinct shapes (`● SAFE`, `▲ TENSE`, `✕ DANGER`) and widened the cue pill (`52 / 58 / 64px`).
+2. **Repositioned `Draw Rope Shape` (`apps/web/src/App.tsx`):** Moved button from `bottom: 96px` down to `bottom: max(36px, env(safe-area-inset-bottom, 36px))` so it clears the rope interior on desktop.
+3. **Clearer Daily Challenge Button (`apps/web/src/screens/HomeHubScreen.tsx`):** Shows `Claimed` (disabled), `Claim` (when ready), or `In Progress` (subtle muted style when incomplete).
+4. **Live-Region Announcements (`apps/web/src/components/ActiveMatchHUD.tsx`):** Added `role="status" aria-live="polite" aria-atomic="true"` to the match status banner pill.
+5. **Reduced Motion (`apps/web/src/styles/01-base-nav.css`):** Added `@media (prefers-reduced-motion: reduce)` rule dampening decorative CSS animations/transitions.
+- **Verification & Deploy:** `@mrg/web` typecheck, tests (`102/102`), build (`dist/assets/index-CkwDCHsT.js`, `index-DSMvuTgI.css`) PASS. Deployed to `https://be22c0f1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+- **Next:** Live 2-device Google-signed-in QA (direct invites, private room sync, reconnect mid-turn, matchmaking cancel, emotes) & merge PR #1 on GitHub if desired.

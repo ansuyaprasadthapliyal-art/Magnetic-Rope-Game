@@ -215,7 +215,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             <button
               type="button"
               className={`hub-claim ${progression.dailyChallengeClaimed ? 'claimed' : ''}`}
-              disabled={!challengeReady && progression.dailyChallengeClaimed}
+              disabled={progression.dailyChallengeClaimed}
+              style={!challengeReady && !progression.dailyChallengeClaimed ? { opacity: 0.72 } : undefined}
               onClick={() => {
                 if (challengeReady) {
                   onClaimDailyChallenge();
@@ -233,8 +234,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   <SpriteIcon name="check" size={18} />
                   Claimed
                 </>
-              ) : (
+              ) : challengeReady ? (
                 'Claim'
+              ) : (
+                'In Progress'
               )}
             </button>
           </section>
@@ -399,6 +402,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               <button
                 type="button"
                 className={`hub-claim ${progression.dailyChallengeClaimed ? 'claimed' : ''}`}
+                disabled={progression.dailyChallengeClaimed}
+                style={!challengeReady && !progression.dailyChallengeClaimed ? { opacity: 0.72 } : undefined}
                 onClick={() => {
                   if (challengeReady) {
                     onClaimDailyChallenge();
@@ -416,8 +421,10 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                     <SpriteIcon name="check" size={18} />
                     Claimed
                   </>
-                ) : (
+                ) : challengeReady ? (
                   'Claim'
+                ) : (
+                  'In Progress'
                 )}
               </button>
             </section>

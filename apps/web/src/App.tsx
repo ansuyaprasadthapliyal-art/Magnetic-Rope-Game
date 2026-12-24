@@ -1335,7 +1335,7 @@ export const App: React.FC = () => {
             }}
             style={{
               position: 'absolute',
-              bottom: 'max(96px, env(safe-area-inset-bottom, 96px))',
+              bottom: 'max(36px, env(safe-area-inset-bottom, 36px))',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 22,

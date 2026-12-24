@@ -280,6 +280,9 @@ export const ActiveMatchHUD: React.FC<ActiveMatchHUDProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
               {statusBanner && (
                 <div
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
                   className="bronze-pill"
                   style={{
                     padding: '4px 12px',
