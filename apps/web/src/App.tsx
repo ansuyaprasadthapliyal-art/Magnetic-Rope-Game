@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  chooseBotPlacement,
   createCustomRopeState,
   pickAutoDropPoint,
   validatePlacement,
@@ -36,7 +35,6 @@ import {
   type OfflineTurnOutcome,
 } from './engine/LocalMatchEngine';
 import { RemoteMatchClient, type AuthUserProfile } from './engine/RemoteMatchClient';
-import type { PhysicsWorkerRequest, PhysicsWorkerResponse } from './workers/physicsWorker';
 import {
   LOGIN_REWARDS_7DAY,
   applyXpAndRewards,
@@ -63,6 +61,7 @@ import { getReserveAnchorForPlayer, setActiveMagnetSkin } from './renderer/Hemat
 import { JuiceAnimator } from './renderer/JuiceAnimator';
 import { HomeHubScreen } from './screens/HomeHubScreen';
 import { getDefaultApiBase } from './engine/apiConfig';
+import { useBotWorker } from './hooks/useBotWorker';
 import { useRoomInvites } from './hooks/useRoomInvites';
 import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
 
@@ -203,10 +202,6 @@ export const App: React.FC = () => {
   const executeOfflinePlacementRef = useRef<
     (xFp: number, yFp: number, variantId?: MagnetVariantId) => void
   >(() => {});
-  const botWorkerRef = useRef<Worker | null>(null);
-  const botRequestSeqRef = useRef(0);
-  const botRequestKeyRef = useRef<string | null>(null);
-  const botRequestTimerRef = useRef<number | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
 
   // Reset hub scroll position on every tab switch so Home always opens cleanly at the top.
@@ -1078,168 +1073,15 @@ export const App: React.FC = () => {
   engineRef.current = engine;
   executeOfflinePlacementRef.current = executeOfflinePlacement;
 
-  // Dedicated bot worker: HARD search on a crowded board must never freeze the
-  // arena animation. Falls back to the synchronous path if unavailable or errored.
-  const spawnBotWorker = useCallback(() => {
-    if (typeof Worker === 'undefined') return null;
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./workers/physicsWorker.ts', import.meta.url), {
-        type: 'module',
-      });
-    } catch {
-      return null;
-    }
-
-    worker.onmessage = (event: MessageEvent<PhysicsWorkerResponse>) => {
-      const data = event.data;
-      if (data.kind !== 'BOT') return;
-      const { id, move } = data;
-      if (id !== botRequestSeqRef.current) return;
-      botRequestKeyRef.current = null;
-      if (botRequestTimerRef.current !== null) {
-        window.clearTimeout(botRequestTimerRef.current);
-        botRequestTimerRef.current = null;
-      }
-      const current = engineRef.current;
-      if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
-      if (move) {
-        executeOfflinePlacementRef.current(move.xFp, move.yFp, move.variantId);
-        return;
-      }
-      const fallback = pickAutoDropPoint(current.world, current.world.turnNumber * 37 + 1, 'STANDARD');
-      if (fallback) {
-        executeOfflinePlacementRef.current(fallback.x, fallback.y, 'STANDARD');
-      }
-    };
-
-    worker.onerror = () => {
-      const hadPending = botRequestKeyRef.current !== null;
-      botRequestKeyRef.current = null;
-      botRequestSeqRef.current += 1;
-      if (botRequestTimerRef.current !== null) {
-        window.clearTimeout(botRequestTimerRef.current);
-        botRequestTimerRef.current = null;
-      }
-      if (botWorkerRef.current === worker) botWorkerRef.current = null;
-      worker.terminate();
-      if (!hadPending) return;
-      const current = engineRef.current;
-      if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
-      const fallback = chooseBotPlacement(current.world, current.activePlayer.id, 'MEDIUM');
-      if (fallback) {
-        executeOfflinePlacementRef.current(fallback.xFp, fallback.yFp, fallback.variantId);
-      }
-    };
-
-    botWorkerRef.current = worker;
-    return worker;
-  }, []);
-
-  useEffect(() => {
-    const worker = spawnBotWorker();
-    return () => {
-      if (worker) worker.terminate();
-      if (botWorkerRef.current === worker) botWorkerRef.current = null;
-      if (botRequestTimerRef.current !== null) {
-        window.clearTimeout(botRequestTimerRef.current);
-        botRequestTimerRef.current = null;
-      }
-    };
-  }, [spawnBotWorker]);
-
-  // Reset in-flight bot request tracking whenever a new offline match or rematch starts.
-  useEffect(() => {
-    botRequestKeyRef.current = null;
-    botRequestSeqRef.current += 1;
-    if (botRequestTimerRef.current !== null) {
-      window.clearTimeout(botRequestTimerRef.current);
-      botRequestTimerRef.current = null;
-    }
-  }, [engine]);
-
-  // AI bot turn execution
-  const botTurnNumber = engine?.world.turnNumber ?? -1;
-  const botActiveIndex = engine?.activePlayerIndex ?? -1;
-  const botPhase = engine?.phase ?? null;
-  const botAnimating = engine?.isAnimatingTurn ?? false;
-
-  useEffect(() => {
-    if (
-      inMatchMode !== 'OFFLINE' ||
-      !engine ||
-      engine.phase !== 'PLAYING' ||
-      engine.isAnimatingTurn ||
-      interpolatorRef.current.isActive ||
-      juiceRef.current.isCollecting
-    ) {
-      return;
-    }
-    const active = engine.activePlayer;
-    if (!active.isBot) return;
-
-    const timer = window.setTimeout(() => {
-      if (engine.phase !== 'PLAYING' || engine.isAnimatingTurn || !engine.activePlayer.isBot) {
-        return;
-      }
-      const key = `${engine.world.turnNumber}:${active.id}:${engine.world.magnets.length}:${botDifficulty}`;
-      if (botRequestKeyRef.current === key) return;
-
-      const worker = botWorkerRef.current ?? spawnBotWorker();
-      if (worker) {
-        botRequestKeyRef.current = key;
-        const id = ++botRequestSeqRef.current;
-        const request: PhysicsWorkerRequest = {
-          kind: 'BOT',
-          id,
-          world: structuredClone(engine.world),
-          botPlayerId: active.id,
-          difficulty: botDifficulty,
-        };
-        try {
-          worker.postMessage(request);
-          // Watchdog: terminate a stalled worker before running a fast fallback so
-          // the browser never runs two heavy HARD searches simultaneously.
-          botRequestTimerRef.current = window.setTimeout(() => {
-            botRequestTimerRef.current = null;
-            if (botRequestKeyRef.current !== key) return;
-            botRequestKeyRef.current = null;
-            botRequestSeqRef.current += 1;
-            if (botWorkerRef.current === worker) botWorkerRef.current = null;
-            worker.terminate();
-            const current = engineRef.current;
-            if (!current || current.phase !== 'PLAYING' || !current.activePlayer.isBot) return;
-            const fallback =
-              chooseBotPlacement(current.world, current.activePlayer.id, 'MEDIUM') ??
-              (() => {
-                const pt = pickAutoDropPoint(current.world, current.world.turnNumber * 37 + 1, 'STANDARD');
-                return pt ? { xFp: pt.x, yFp: pt.y, variantId: 'STANDARD' as const, expectedSnaps: 0 } : null;
-              })();
-            if (fallback) {
-              executeOfflinePlacementRef.current(fallback.xFp, fallback.yFp, fallback.variantId);
-            }
-          }, 5000);
-          return;
-        } catch {
-          botRequestKeyRef.current = null;
-        }
-      }
-
-      const move = chooseBotPlacement(engine.world, active.id, botDifficulty);
-      if (move) executeOfflinePlacementRef.current(move.xFp, move.yFp, move.variantId);
-    }, 450);
-
-    return () => window.clearTimeout(timer);
-  }, [
+  useBotWorker({
     inMatchMode,
     engine,
-    botTurnNumber,
-    botActiveIndex,
-    botPhase,
-    botAnimating,
+    engineRef,
+    executeOfflinePlacementRef,
+    interpolatorRef,
+    juiceRef,
     botDifficulty,
-    spawnBotWorker,
-  ]);
+  });
 
   const toggleMute = () => {
     soundEngine.muted = !muted;

@@ -800,3 +800,10 @@
 - **New `apps/web/src/hooks/useRoomInvites.ts`:** Extracted `pendingInvites` state, the 12s visibility-aware polling `useEffect`, and `handleInvitePlayer`, `handleAcceptInvite`, `handleDeclineInvite` callbacks from `apps/web/src/App.tsx` (trimmed `App.tsx` from `2,224` to `2,162` lines, `-62` net lines) with no behavior changes.
 - **Verification:** `@mrg/web` typecheck PASS, tests PASS (8 files, `102/102`), and production build PASS (`dist/assets/index-BrSdIV6m.js`, `408.10 kB`, gzip `125.04 kB`).
 - **Next:** Optional Phase D Slice 4 (`useBotWorker` / `useOfflineMatch` extraction from `App.tsx`) or final live 2-device QA.
+
+---
+
+## Phase D (Slice 4) — Extract `useBotWorker` Hook (December 24, 2026)
+- **New `apps/web/src/hooks/useBotWorker.ts`:** Extracted the dedicated bot Web Worker lifecycle (`spawnBotWorker`, `onmessage`/`onerror` handlers, 5s watchdog timer, stale-request tracking, cleanup on unmount/rematch, and bot turn scheduling `useEffect`) from `apps/web/src/App.tsx` (trimmed `App.tsx` from `2,162` to `2,004` lines, `-158` net lines; `-220` total since Slice 3) with no behavior changes.
+- **Verification:** `@mrg/web` typecheck PASS, tests PASS (8 files, `102/102`), and production build PASS (`dist/assets/physicsWorker-BfR-nC5s.js` `16.17 kB` identical, `dist/assets/index-DJj2ZHcj.js` `408.26 kB`, gzip `125.15 kB`).
+- **Next:** Final live 2-device QA on `https://magnetic-rope-game.pages.dev`, or deploy latest refactor build to Pages when ready.
