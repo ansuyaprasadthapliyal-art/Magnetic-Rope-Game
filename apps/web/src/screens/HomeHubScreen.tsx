@@ -257,7 +257,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 <img
                   src={getRankThumbUrl(rankInfo.current)}
                   alt=""
-                  style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
+                  style={{ width: '18px', height: '18px', objectFit: 'contain', filter: 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3))' }}
                 />
                 Lv. {progression.level} &bull; {rankInfo.current.name}
               </span>
@@ -277,7 +277,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             className="pill-card next-rank-pill"
             onClick={onOpenProfile}
           >
-            <img src="/icons/ranking.svg" alt="" width={40} height={40} style={{ flexShrink: 0 }} />
+            <img src="/icons/ranking.svg" alt="" width={36} height={36} style={{ flexShrink: 0 }} />
             <span>
               <small>Next Rank</small>
               <strong>{rankInfo.next ? rankInfo.next.name : 'MAX RANK'}</strong>
@@ -317,7 +317,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             }}
           >
             {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
-            <img src="/icons/notification.svg" alt="" width={34} height={34} />
+            <img src="/icons/notification.svg" alt="" width={26} height={26} />
           </button>
 
           <button
@@ -329,7 +329,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               setShowNotifs(false);
             }}
           >
-            <img src="/icons/setting-rounded.svg" alt="" width={34} height={34} />
+            <img src="/icons/setting-rounded.svg" alt="" width={26} height={26} />
           </button>
         </header>
 
