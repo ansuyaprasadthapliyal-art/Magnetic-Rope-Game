@@ -771,4 +771,17 @@
 - **`packages/physics/src/ai/botEvaluator.ts`:** Upgraded `HARD` (`primarySims: 30`, `verifyTopReplies: 3`) to simulate the opponent's **top 3 safest-looking replies** instead of only 1, granting a forced-trap bonus when all checked replies snap. Stays strictly deterministic.
 - **`packages/physics/test/botBenchmark.test.ts`:** Added seeded headless self-play benchmark verifying `HARD` outperforms `EASY` without stalling.
 - **Verification:** `@mrg/physics` build & test PASS (15/15 including `botBenchmark.test.ts`); `@mrg/web` build PASS (`dist/assets/index-Cov-VaXM.js`, `physicsWorker-Bnhoyt3K.js`).
-- **Next:** Play-test the upgraded `HARD` bot live; optional future Phase D Slice 2 (split `App.tsx` / `styles.css`).
+
+---
+
+## Tension Preview Fix & Anti-Cloning Quick Wins (Deployed December 24, 2026)
+- **Tension Preview Bug Fixed (`packages/physics/src/solver/dipoleForces.ts`, `apps/web/src/components/ArenaCanvas.tsx`):**
+  - Added `maxPairForceFp` to `evaluateMagneticTensionAt` so equal-and-opposite magnets canceling out in `netForceMagFp` can no longer hide a trap/snap risk.
+  - Replaced hardcoded `/ 550` scale with actual `world.surfaceProfile.staticFrictionThresholdFp` (`FELT=120`, `WOOD=70`, `ICE=24`) and hardcoded `110px` cutoff with true `maxInfluenceRadiusFp + radius + m.radius`.
+  - Added 3-color live reticle feedback (`SAFE` green `< 60%`, `TENSE` amber `60–99%`, `DANGER` red `>= 100%`) plus compact pill cue during drag.
+- **Anti-Cloning Quick Wins (from `Downloads/anti-cloning-architecture-guide.pdf`):**
+  - `apps/web/public/_headers`: added `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, and `Content-Security-Policy: frame-ancestors 'self';`.
+  - `apps/cf-ws/src/routes/honeypot.ts`: extended sliding-window rate limits and shadow-decoy guard to `/v1/players` and `/v1/invites`, plus security headers on protected API responses.
+- **Verification:** `@mrg/physics` build PASS; `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, test (`102/102`), and build PASS (`dist/assets/index-DQmvva_V.js`).
+- **Deploy:** Worker `932ef8b8-50b7-475c-8a32-0e6ae5270912`; Pages `https://5503a2c1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`, uploaded `_headers`).
+- **Next:** Optional Private Cloudflare R2 Asset Vault (move `ranks/videos`, `ranks/full`, `magnets`, `emotes` behind HMAC-signed URLs) and optional external `BaaRai/ARTEX` Docker pentest run (outside this repo).

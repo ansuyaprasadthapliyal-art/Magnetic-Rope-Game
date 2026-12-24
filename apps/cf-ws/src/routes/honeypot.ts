@@ -61,7 +61,9 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
     const isProtectedApi =
       path.startsWith('/v1/puzzles') ||
       path.startsWith('/v1/rooms') ||
-      path.startsWith('/v1/matchmaking');
+      path.startsWith('/v1/matchmaking') ||
+      path.startsWith('/v1/players') ||
+      path.startsWith('/v1/invites');
     if (!isProtectedApi) {
       await next();
       return;
@@ -84,6 +86,12 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
       if (path.startsWith('/v1/matchmaking')) {
         return c.json({ status: 'QUEUED', queuePosition: 999 });
       }
+      if (path.startsWith('/v1/players')) {
+        return c.json({ players: [], query: '', cached: false });
+      }
+      if (path.startsWith('/v1/invites')) {
+        return c.json({ invites: [], ok: true });
+      }
       return c.json({
         roomId: '00000000-0000-0000-0000-000000000000',
         roomCode: '000000',
@@ -105,5 +113,7 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
     }
 
     await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   });
 }

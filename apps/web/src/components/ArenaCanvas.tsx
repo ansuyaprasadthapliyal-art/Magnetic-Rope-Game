@@ -411,6 +411,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       const dragY = pointerWorldRef.current.y;
       let dragTensionRatio = 0;
       let dragValid = false;
+      const surfaceThreshold = Math.max(1, fromFp(world.surfaceProfile.staticFrictionThresholdFp));
+      const influenceRangePx = fromFp(world.config.maxInfluenceRadiusFp);
 
       if (isDragging) {
         const xFp = toFp(dragX);
@@ -418,13 +420,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         dragValid = validateCandidate(xFp, yFp, activeVariant).valid;
         if (dragValid) {
           const tension = evaluateMagneticTensionAt(world, { x: xFp, y: yFp });
-          dragTensionRatio = Math.min(1, fromFp(tension.netForceMagFp) / 550);
-          if (dragTensionRatio > 0.7 && !tensionHapticFiredRef.current) {
+          // Use the stronger of net force vs single-magnet peak pull so opposite-side
+          // magnets canceling out can never hide a real trap/snap risk.
+          const effectiveForce = Math.max(
+            fromFp(tension.netForceMagFp),
+            fromFp(tension.maxPairForceFp)
+          );
+          dragTensionRatio = effectiveForce / surfaceThreshold;
+          if (dragTensionRatio >= 0.9 && !tensionHapticFiredRef.current) {
             tensionHapticFiredRef.current = true;
             if (propsRef.current.isCoarsePointer && typeof navigator !== 'undefined' && navigator.vibrate) {
-              navigator.vibrate(8);
+              navigator.vibrate(10);
             }
-          } else if (dragTensionRatio <= 0.55) {
+          } else if (dragTensionRatio <= 0.65) {
             tensionHapticFiredRef.current = false;
           }
         }
@@ -437,13 +445,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
         let jitterY = 0;
         let wobbleRot = (m.id % 5) * 0.25 - 0.5;
 
-        if (isDragging && dragValid && dragTensionRatio > 0.2) {
+        if (isDragging && dragValid && dragTensionRatio >= 0.55) {
           const dist = Math.hypot(m.x - dragX, m.y - dragY);
-          if (dist < 105) {
-            const intensity = (1 - dist / 105) * dragTensionRatio;
-            jitterX = Math.sin(now * 0.18 + m.id) * 1.4 * intensity;
-            jitterY = Math.cos(now * 0.21 + m.id) * 1.1 * intensity;
-            wobbleRot += Math.sin(now * 0.24 + m.id) * 0.06 * intensity;
+          const maxPullDist = influenceRangePx + 14 + m.radius;
+          if (dist < maxPullDist) {
+            const intensity = Math.min(1, (1 - dist / maxPullDist) * dragTensionRatio);
+            jitterX = Math.sin(now * 0.18 + m.id) * 1.6 * intensity;
+            jitterY = Math.cos(now * 0.21 + m.id) * 1.2 * intensity;
+            wobbleRot += Math.sin(now * 0.24 + m.id) * 0.07 * intensity;
           }
         }
 
@@ -593,33 +602,66 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
       if (isDragging) {
         const dropScreenY = dragY * TABLE_Y_SCALE;
         const radius = fromFp(activeVariantProfile.radiusFp);
+        const isDanger = dragTensionRatio >= 1.0;
+        const isTense = dragTensionRatio >= 0.6 && !isDanger;
+
+        const ringColor = !dragValid
+          ? 'rgba(224, 82, 60, 0.88)'
+          : isDanger
+            ? 'rgba(239, 68, 68, 0.95)'
+            : isTense
+              ? 'rgba(245, 158, 11, 0.92)'
+              : 'rgba(22, 199, 132, 0.88)';
 
         ctx.save();
         ctx.translate(dragX, dropScreenY);
         ctx.scale(1, TABLE_Y_SCALE);
         ctx.beginPath();
         ctx.arc(0, 0, radius + 3, 0, Math.PI * 2);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = dragValid ? 'rgba(77, 158, 109, 0.85)' : 'rgba(224, 82, 60, 0.85)';
-        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = isDanger ? 2.6 : 2;
+        ctx.strokeStyle = ringColor;
+        if (!isDanger) ctx.setLineDash([4, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
 
-        if (dragValid && dragTensionRatio > 0.2) {
+        if (dragValid && dragTensionRatio >= 0.45) {
           for (const m of magnets) {
             const dist = Math.hypot(m.x - dragX, m.y - dragY);
-            if (dist < 110 && dist > 1) {
+            const maxPullDist = influenceRangePx + radius + m.radius;
+            if (dist < maxPullDist && dist > 1) {
+              const alpha = Math.min(0.85, 0.22 + dragTensionRatio * 0.42);
               ctx.beginPath();
               ctx.moveTo(dragX, dropScreenY);
               ctx.lineTo(m.x, m.y * TABLE_Y_SCALE);
-              ctx.strokeStyle = `rgba(244, 196, 84, ${Math.min(0.65, dragTensionRatio * 0.55)})`;
-              ctx.lineWidth = 1.5;
-              ctx.setLineDash([4, 4]);
+              ctx.strokeStyle = isDanger
+                ? `rgba(239, 68, 68, ${alpha})`
+                : isTense
+                  ? `rgba(245, 158, 11, ${alpha})`
+                  : `rgba(244, 196, 84, ${alpha * 0.65})`;
+              ctx.lineWidth = isDanger ? 2.2 : 1.5;
+              if (!isDanger) ctx.setLineDash([4, 4]);
               ctx.stroke();
               ctx.setLineDash([]);
             }
           }
+        }
+
+        if (dragValid) {
+          const cueLabel = isDanger ? 'DANGER' : isTense ? 'TENSE' : 'SAFE';
+          const cueColor = isDanger ? '#f87171' : isTense ? '#fbbf24' : '#34d399';
+          ctx.save();
+          ctx.font = '800 10px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(6, 20, 18, 0.78)';
+          const pillW = isDanger ? 52 : 42;
+          const pillY = dropScreenY + radius * TABLE_Y_SCALE + 10;
+          ctx.beginPath();
+          ctx.roundRect(dragX - pillW / 2, pillY - 9, pillW, 14, 7);
+          ctx.fill();
+          ctx.fillStyle = cueColor;
+          ctx.fillText(cueLabel, dragX, pillY + 1.5);
+          ctx.restore();
         }
 
         drawHematiteMagnet(ctx, {

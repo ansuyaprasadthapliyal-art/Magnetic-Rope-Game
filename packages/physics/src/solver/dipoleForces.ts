@@ -128,9 +128,10 @@ export function integrateMagnet(
 export function evaluateMagneticTensionAt(
   world: WorldState,
   point: Vec2Fp
-): { netForceMagFp: number; nearestDistFp: number } {
+): { netForceMagFp: number; nearestDistFp: number; maxPairForceFp: number } {
   let fx = 0;
   let fy = 0;
+  let maxPairForceFp = 0;
   let nearestDistSq = Number.MAX_SAFE_INTEGER;
   const candidateRadiusFp = toFp(14);
   const cutoffFp = world.config.maxInfluenceRadiusFp;
@@ -150,6 +151,10 @@ export function evaluateMagneticTensionAt(
     const taper = fpMax(0, FP_ONE - fpMul(fpMul(ratio, ratio), ratio));
     const dEdgeCube = fpMul(fpMul(dEdge, dEdge), dEdge) + SOFTENING_FP;
     const rawMag = fpMul(fpDiv(fpMul(world.config.magneticConstantFp, m.dipoleStrengthFp), dEdgeCube), taper) * m.polarity;
+    const absRawMag = Math.abs(rawMag);
+    if (absRawMag > maxPairForceFp) {
+      maxPairForceFp = absRawMag;
+    }
     const dx = m.pos.x - point.x;
     const dy = m.pos.y - point.y;
 
@@ -159,5 +164,5 @@ export function evaluateMagneticTensionAt(
 
   const netForceMagFp = fpSqrt(fpMul(fx, fx) + fpMul(fy, fy));
   const nearestDistFp = nearestDistSq === Number.MAX_SAFE_INTEGER ? world.config.maxInfluenceRadiusFp : fpSqrt(nearestDistSq);
-  return { netForceMagFp, nearestDistFp };
+  return { netForceMagFp, nearestDistFp, maxPairForceFp };
 }
