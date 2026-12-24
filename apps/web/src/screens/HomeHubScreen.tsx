@@ -147,7 +147,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   setShowNotifs(false);
                 }}
               >
-                <img src="/icons/setting-rounded.svg" alt="" width={28} height={28} />
+                <img src="/icons/setting-circle.png" alt="" className="circle-icon-img" />
               </button>
             </div>
           </div>
@@ -317,7 +317,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             }}
           >
             {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
-            <img src="/icons/notification.svg" alt="" width={26} height={26} />
+            <img src="/icons/notification-circle.png" alt="" className="circle-icon-img" />
           </button>
 
           <button
@@ -329,7 +329,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               setShowNotifs(false);
             }}
           >
-            <img src="/icons/setting-rounded.svg" alt="" width={26} height={26} />
+            <img src="/icons/setting-circle.png" alt="" className="circle-icon-img" />
           </button>
         </header>
 

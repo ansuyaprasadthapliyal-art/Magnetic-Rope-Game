@@ -238,7 +238,26 @@
 }
 
 .hub-mobile .hub-gear {
-  color: #EFFFF6;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 50%;
+  box-shadow: 0 8px 20px rgba(3, 32, 36, 0.35);
+  align-self: center;
+}
+
+.circle-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: 50%;
 }
 
 .gem-ic {
@@ -900,27 +919,27 @@
     gap: 7px;
   }
 
-  .desk-topbar .desk-bell {
-    flex: 0 0 46px;
-    width: 46px;
-    height: 46px;
-    border-radius: 50%;
-    justify-content: center;
-    color: #0E5B52;
-    position: relative;
-  }
-
-  .desk-topbar .desk-bell .mrg-nav-badge {
-    top: -4px;
-    right: -4px;
-    border-color: #FFFDF4;
-  }
-
+  .desk-topbar .desk-bell,
   .desk-topbar .hub-gear {
     flex: 0 0 46px;
     width: 46px;
     height: 46px;
+    min-height: 46px;
+    padding: 0;
+    border: none;
+    background: transparent;
     border-radius: 50%;
+    justify-content: center;
+    position: relative;
+    overflow: visible;
+    box-shadow: 0 8px 20px rgba(11, 61, 58, 0.22);
+  }
+
+  .desk-topbar .desk-bell .mrg-nav-badge {
+    top: -3px;
+    right: -3px;
+    border-color: #FFFDF4;
+    z-index: 2;
   }
 
   .desk-grid {
