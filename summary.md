@@ -2,6 +2,8 @@
 
 **Last Updated:** December 16, 2026
 
+Guest hub: practice only scores at the result. Room actions wait for valid input, hub dialogs support keyboard dismissal and Daily Tasks shows puzzle fetch failures in place.
+
 ---
 
 ## 1. Where It Is Live & Repositories

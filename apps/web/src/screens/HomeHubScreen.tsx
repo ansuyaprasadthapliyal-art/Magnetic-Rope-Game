@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
 import type { IncomingRoomInvite } from '../engine/invites';
@@ -7,6 +7,26 @@ import {
   type PlayerProgressionState,
 } from '../engine/progression';
 import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
+
+function HubDialog({ label, close, children }: {
+  label: string;
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-label={label} className="hub-dialog"
+      onCancel={event => { event.preventDefault(); close(); }}
+      onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      {children}
+    </dialog>
+  );
+}
 
 interface HomeHubScreenProps {
   playerName: string;
@@ -444,20 +464,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
 
       {/* Private Room Modal */}
       {showJoinModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            background: 'rgba(6, 39, 35, 0.55)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '18px',
-          }}
-          onClick={() => setShowJoinModal(false)}
-        >
+        <HubDialog label="Private Room" close={() => setShowJoinModal(false)}>
           <div
             className="parchment-card"
             style={{ width: '100%', maxWidth: '380px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
@@ -486,6 +493,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             <input
               type="text"
               maxLength={6}
+              aria-label="Six character room code"
               placeholder="ENTER 6-CHAR CODE"
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
@@ -514,8 +522,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 type="button"
                 className="btn-gold"
                 style={{ flex: 1 }}
+                disabled={joinCode.trim().length !== 6}
                 onClick={() => {
-                  if (joinCode.trim().length < 6) return;
                   setShowJoinModal(false);
                   onJoinRoomCode(joinCode.trim());
                 }}
@@ -524,25 +532,12 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </HubDialog>
       )}
 
       {/* Notification Modal */}
       {showNotifs && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            background: 'rgba(6, 39, 35, 0.55)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '18px',
-          }}
-          onClick={() => setShowNotifs(false)}
-        >
+        <HubDialog label="Notifications" close={() => setShowNotifs(false)}>
           <div
             className="parchment-card"
             style={{ width: '100%', maxWidth: '380px', padding: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}
@@ -661,25 +656,12 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               Close
             </button>
           </div>
-        </div>
+        </HubDialog>
       )}
 
       {/* Settings Modal */}
       {showSettings && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            background: 'rgba(6, 39, 35, 0.55)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '18px',
-          }}
-          onClick={() => setShowSettings(false)}
-        >
+        <HubDialog label="Settings" close={() => setShowSettings(false)}>
           <div
             className="parchment-card"
             style={{ width: '100%', maxWidth: '360px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
@@ -695,6 +677,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 type="button"
                 className={progression.soundEnabled ? 'btn-emerald' : 'btn-cream'}
                 style={{ padding: '6px 14px', fontSize: '0.78rem' }}
+                aria-label="Sound effects"
+                aria-pressed={progression.soundEnabled}
                 onClick={onToggleSound}
               >
                 {progression.soundEnabled ? 'ON' : 'OFF'}
@@ -706,6 +690,8 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                 type="button"
                 className={progression.hapticsEnabled ? 'btn-emerald' : 'btn-cream'}
                 style={{ padding: '6px 14px', fontSize: '0.78rem' }}
+                aria-label="Haptic feedback"
+                aria-pressed={progression.hapticsEnabled}
                 onClick={onToggleHaptics}
               >
                 {progression.hapticsEnabled ? 'ON' : 'OFF'}
@@ -735,7 +721,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               Done
             </button>
           </div>
-        </div>
+        </HubDialog>
       )}
     </>
   );

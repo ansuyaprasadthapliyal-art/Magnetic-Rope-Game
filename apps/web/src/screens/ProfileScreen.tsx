@@ -25,8 +25,8 @@ export const ProfileScreen: React.FC<{
   onClaimDailyReward: () => void;
   onViewAllAchievements: () => void;
   onInviteFriend: () => void;
-  onInvitePlayer?: (userId: string, username: string) => void;
-  onShareProfile: () => void;
+  onInvitePlayer: (userId: string, username: string) => Promise<boolean>;
+  onShareProfile: () => Promise<string>;
   onOpenCustomize: () => void;
   onGoogleCredential: (credential: string) => void;
   onLogout: () => void;
@@ -63,7 +63,7 @@ export const ProfileScreen: React.FC<{
 
   const [draftName, setDraftName] = useState(playerName);
   const [nameSavedFlash, setNameSavedFlash] = useState(false);
-  const [privacyAgreed, setPrivacyAgreed] = useState(true);
+  const [shareStatus, setShareStatus] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -243,10 +243,11 @@ export const ProfileScreen: React.FC<{
                 type="button"
                 className="btn-cream"
                 style={{ padding: '8px 16px', fontSize: '0.8rem' }}
-                onClick={onShareProfile}
+                onClick={async () => setShareStatus(await onShareProfile())}
               >
                 🔗 Share Profile
               </button>
+              {shareStatus && <span role="status">{shareStatus}</span>}
             </div>
           </div>
         </div>
@@ -415,16 +416,6 @@ export const ProfileScreen: React.FC<{
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
                 <input
                   type="checkbox"
-                  checked={privacyAgreed}
-                  onChange={(e) => setPrivacyAgreed(e.target.checked)}
-                />
-                <span>
-                  I agree to the <span style={{ color: '#0B7A54', fontWeight: 700 }}>Privacy Policy</span>
-                </span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                <input
-                  type="checkbox"
                   checked={profileExtras.emailOptIn}
                   onChange={(e) => onUpdateExtras({ emailOptIn: e.target.checked })}
                 />
@@ -587,13 +578,9 @@ export const ProfileScreen: React.FC<{
                               flexShrink: 0,
                               opacity: p.id === authUser?.id ? 0.45 : 1,
                             }}
-                            onClick={() => {
-                              if (p.id === authUser?.id) return;
-                              setInvitedIds((prev) => ({ ...prev, [p.id]: true }));
-                              if (onInvitePlayer) {
-                                onInvitePlayer(p.id, p.username);
-                              } else {
-                                onInviteFriend();
+                            onClick={async () => {
+                              if (p.id !== authUser?.id && await onInvitePlayer(p.id, p.username)) {
+                                setInvitedIds((prev) => ({ ...prev, [p.id]: true }));
                               }
                             }}
                           >

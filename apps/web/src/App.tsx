@@ -108,7 +108,6 @@ export const App: React.FC = () => {
   const [authBusy, setAuthBusy] = useState(false);
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [isMatchmaking, setIsMatchmaking] = useState(false);
-  const [playerName, setPlayerName] = useState('Alex M.');
   const [ropeSize, setRopeSize] = useState<RopeSize>('MEDIUM');
   const [surface, setSurface] = useState<SurfaceTheme>('WOOD');
   const [turnTimerSec, setTurnTimerSec] = useState<number>(25);
@@ -134,9 +133,10 @@ export const App: React.FC = () => {
   const [profileExtras, setProfileExtras] = useState<ProfileExtrasState>(() =>
     loadProfileExtras(progression.loginStreak)
   );
-  const updateProfileExtras = useCallback((patch: Partial<ProfileExtrasState>) => {
+  const [playerName, setPlayerName] = useState(profileExtras.guestDisplayName || 'Alex M.');
+  const updateProfileExtras = useCallback((patch: Partial<ProfileExtrasState> | ((prev: ProfileExtrasState) => Partial<ProfileExtrasState>)) => {
     setProfileExtras((prev) => {
-      const next = { ...prev, ...patch };
+      const next = { ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) };
       saveProfileExtras(next);
       return next;
     });
@@ -304,7 +304,7 @@ export const App: React.FC = () => {
   const handleLogout = () => {
     remoteClientRef.current?.logout();
     setAuthUser(null);
-    setPlayerName('Alex M.');
+    setPlayerName(profileExtras.guestDisplayName || 'Alex M.');
     setAuthStatus(null);
     setAuthGateMode('GOOGLE_SIGNIN');
   };
@@ -716,6 +716,13 @@ export const App: React.FC = () => {
     startOfflineMatch(config, players, diff);
   };
 
+  const recordRoomCreated = useCallback(() => updateProfileExtras(prev => ({
+    privateRoomsHosted: prev.privateRoomsHosted + 1,
+  })), [updateProfileExtras]);
+  const recordInviteSent = useCallback(() => updateProfileExtras(prev => ({
+    invitesSent: prev.invitesSent + 1,
+  })), [updateProfileExtras]);
+
   const handleCreatePrivateRoom = async () => {
     if (!requireGoogleForOnline('Private Custom Rooms')) return;
     setHubStatus('Creating private room...');
@@ -729,6 +736,7 @@ export const App: React.FC = () => {
         },
         magnetSkins.equipped
       );
+      recordRoomCreated();
       connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
         roomId: room.roomId,
         snapshot: room.snapshot,
@@ -739,7 +747,7 @@ export const App: React.FC = () => {
   };
 
   const handleJoinByCode = async (code: string) => {
-    if (code.trim().length < 4) return;
+    if (code.trim().length !== 6) return;
     if (!requireGoogleForOnline('Private Custom Rooms')) return;
     setHubStatus(`Joining ${code}...`);
     try {
@@ -766,6 +774,8 @@ export const App: React.FC = () => {
       requireGoogleForOnline,
       connectToOnlineRoom,
       setHubStatus,
+      onRoomCreated: recordRoomCreated,
+      onInviteSent: recordInviteSent,
       onJoinByCode: (code) => void handleJoinByCode(code),
     });
 
@@ -815,7 +825,6 @@ export const App: React.FC = () => {
   };
 
   const handleDailyPuzzle = async () => {
-    setHubStatus('Loading today’s puzzle...');
     try {
       const data = await remoteClientRef.current!.fetchDailyPuzzle();
       const config: RoomConfig = {
@@ -844,9 +853,9 @@ export const App: React.FC = () => {
       setEngine(puzzleEngine);
       setInMatchMode('OFFLINE');
       setStatusBanner(`Daily Puzzle (${data.date}) — Place ${data.parMoves} without snapping!`);
-      setHubStatus(null);
+      return true;
     } catch {
-      setHubStatus('Offline: Daily puzzle requires internet.');
+      return false;
     }
   };
 
@@ -1759,6 +1768,7 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     className="btn-gold"
+                    disabled={joinInput.trim().length !== 6}
                     onClick={() => void handleJoinByCode(joinInput)}
                   >
                     JOIN
@@ -1824,11 +1834,8 @@ export const App: React.FC = () => {
                 );
               })
             }
-            onPlayBot={(d) => {
-              recordMatchProgress({ won: false, online: false, zeroSnap: false });
-              startBotMatch(d);
-            }}
-            onPlayDailyPuzzle={() => void handleDailyPuzzle()}
+            onPlayBot={startBotMatch}
+            onPlayDailyPuzzle={handleDailyPuzzle}
             onGoToPlay={() => setActiveTab('PLAY')}
             onOpenCustomize={() => setActiveTab('COLLECTION')}
           />
@@ -1897,6 +1904,8 @@ export const App: React.FC = () => {
               setPlayerName(name);
               if (authUser?.provider === 'GOOGLE' && remoteClientRef.current) {
                 void remoteClientRef.current.updateProfileName(name).catch(() => {});
+              } else {
+                updateProfileExtras({ guestDisplayName: name });
               }
             }}
             onUpdateExtras={updateProfileExtras}
@@ -1921,28 +1930,23 @@ export const App: React.FC = () => {
               })
             }
             onViewAllAchievements={() => setActiveTab('ACHIEVEMENTS')}
-            onInviteFriend={() => {
-              updateProfileExtras({
-                invitesSent: profileExtras.invitesSent + 1,
-                privateRoomsHosted: profileExtras.privateRoomsHosted + 1,
-              });
-              void handleCreatePrivateRoom();
-            }}
-            onInvitePlayer={(userId, username) => {
-              updateProfileExtras({
-                invitesSent: profileExtras.invitesSent + 1,
-                privateRoomsHosted: profileExtras.privateRoomsHosted + 1,
-              });
-              void handleInvitePlayer(userId, username);
-            }}
-            onShareProfile={() => {
-              updateProfileExtras({ invitesSent: profileExtras.invitesSent + 1 });
-              const shareText = `Challenge ${playerName} (Lv. ${progression.level}) in Magnetic Rope Game! ${window.location.origin}`;
-              if (navigator.share) {
-                void navigator.share({ title: 'Magnetic Rope Game', text: shareText, url: window.location.origin }).catch(() => {});
-              } else if (navigator.clipboard?.writeText) {
-                void navigator.clipboard.writeText(shareText).catch(() => {});
-                setStatusBanner('Profile link copied to clipboard!');
+            onInviteFriend={() => void handleCreatePrivateRoom()}
+            onInvitePlayer={handleInvitePlayer}
+            onShareProfile={async () => {
+              const url = window.location.origin;
+              const text = `Challenge ${playerName} (Lv. ${progression.level}) in Magnetic Rope Game!`;
+              try {
+                if (navigator.share) {
+                  await navigator.share({ title: 'Magnetic Rope Game', text, url });
+                  recordInviteSent();
+                  return 'Profile shared.';
+                }
+                await navigator.clipboard.writeText(`${text} ${url}`);
+                recordInviteSent();
+                return 'Profile link copied.';
+              } catch (error) {
+                return error instanceof DOMException && error.name === 'AbortError'
+                  ? '' : 'Could not share the profile. Please try again.';
               }
             }}
             onOpenCustomize={() => setActiveTab('COLLECTION')}

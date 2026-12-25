@@ -25,7 +25,7 @@ export const SoloScreen: React.FC<{
   onClaimLoginReward: () => void;
   onClaimTask: (taskId: string) => void;
   onPlayBot: (diff: BotDifficulty) => void;
-  onPlayDailyPuzzle: () => void;
+  onPlayDailyPuzzle: () => Promise<boolean>;
   onGoToPlay?: () => void;
   onOpenCustomize?: () => void;
 }> = ({
@@ -37,6 +37,7 @@ export const SoloScreen: React.FC<{
   onGoToPlay,
   onOpenCustomize,
 }) => {
+  const [puzzleState, setPuzzleState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [diff, setDiff] = useState<BotDifficulty>('MEDIUM');
   const [resetSec, setResetSec] = useState<number>(() => getSecondsUntilUtcMidnight());
   React.useEffect(() => {
@@ -271,10 +272,15 @@ export const SoloScreen: React.FC<{
               type="button"
               className="btn-gold"
               style={{ width: '100%', padding: '12px 16px', fontSize: '0.88rem', borderRadius: '999px' }}
-              onClick={onPlayDailyPuzzle}
+              disabled={puzzleState === 'loading'}
+              onClick={async () => {
+                setPuzzleState('loading');
+                setPuzzleState(await onPlayDailyPuzzle() ? 'idle' : 'error');
+              }}
             >
-              PLAY TODAY&apos;S PUZZLE
+              {puzzleState === 'loading' ? 'Loading puzzle...' : "PLAY TODAY'S PUZZLE"}
             </button>
+            {puzzleState === 'error' && <span role="status">Could not load today's puzzle. Please try again.</span>}
           </div>
 
           <div className="solo-card">
