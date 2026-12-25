@@ -13,6 +13,11 @@ export type RegionHint =
   | 'afr'
   | 'me';
 
+// get(idFromName(...)) preserves the named object on the pinned workerd runtime.
+export function roomRelay(namespace: DurableObjectNamespace, roomId: string, hint: RegionHint | null) {
+  return namespace.get(namespace.idFromName(roomId), hint ? { locationHint: hint } : undefined);
+}
+
 const REGION_HINTS: RegionHint[] = [
   'wnam',
   'enam',

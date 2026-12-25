@@ -32,6 +32,7 @@ import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '
 import {
   prepareRoomLocationHint,
   readRoomLocationHint,
+  roomRelay,
   rememberPlayerRegion,
 } from '../region.js';
 
@@ -113,9 +114,7 @@ async function wakeRelayWithEmote(
   payload: { id: string; playerId: string; emoteId: string; ts: number }
 ): Promise<void> {
   const locationHint = await readRoomLocationHint(store, roomId, request);
-  const stub = locationHint
-    ? env.ROOM_RELAY.getByName(roomId, { locationHint })
-    : env.ROOM_RELAY.getByName(roomId);
+  const stub = roomRelay(env.ROOM_RELAY, roomId, locationHint);
 
   try {
     await stub.fetch(

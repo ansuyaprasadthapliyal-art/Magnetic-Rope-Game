@@ -9,7 +9,7 @@ import { registerWorkerPlayerRoutes } from './routes/players.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
 import { registerWorkerRoomRoutes } from './routes/rooms.js';
 import { getRuntimeDeps } from './env.js';
-import { getRequestGeo, hintForGeo, readRoomLocationHint } from './region.js';
+import { getRequestGeo, hintForGeo, readRoomLocationHint, roomRelay } from './region.js';
 
 // The deployment binding is still named ROOM_RELAY, so exporting MatchDO
 // under the old class name avoids a Durable Object migration in production.
@@ -79,9 +79,7 @@ export default {
       const roomId = wsMatch[1];
       const deps = getRuntimeDeps(env, request.url);
       const locationHint = await readRoomLocationHint(deps.store, roomId, request);
-      const stub = locationHint
-        ? env.ROOM_RELAY.getByName(roomId, { locationHint })
-        : env.ROOM_RELAY.getByName(roomId);
+      const stub = roomRelay(env.ROOM_RELAY, roomId, locationHint);
       return stub.fetch(request);
     }
 

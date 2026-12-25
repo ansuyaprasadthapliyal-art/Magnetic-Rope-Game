@@ -4,6 +4,8 @@
 
 ---
 
+Private room acceptance, December 25: Two isolated local browsers exercised sign in, invites, turns, touch cancellation, reconnect, turn expiry and rematch. The touch emulator checked vibration requests, not physical feedback. Real Google sign in, separate device networks and physical haptics still need an owner test. Nothing was deployed.
+
 ## 1. Where It Is Live & Repositories
 
 | Component | Platform | URL / Location | Status |
