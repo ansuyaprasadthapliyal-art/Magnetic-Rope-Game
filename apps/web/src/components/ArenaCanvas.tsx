@@ -10,6 +10,7 @@ import {
 } from '@mrg/physics';
 import type { InterpolatedFrame, KeyframeInterpolator } from '../engine/LocalMatchEngine';
 import { soundEngine, triggerHaptic } from '../audio/soundEngine';
+import { pulseTension } from '../audio/tensionHaptic';
 import { woodTableRenderer } from '../renderer/WoodTableRenderer';
 import { drawBraidedRope } from '../renderer/BraidedRopeRenderer';
 import {
@@ -430,9 +431,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = (props) => {
           dragTensionRatio = effectiveForce / surfaceThreshold;
           if (dragTensionRatio >= 0.9 && !tensionHapticFiredRef.current) {
             tensionHapticFiredRef.current = true;
-            if (propsRef.current.isCoarsePointer && typeof navigator !== 'undefined' && navigator.vibrate) {
-              navigator.vibrate(10);
-            }
+            pulseTension(soundEngine.hapticsEnabled, propsRef.current.isCoarsePointer);
           } else if (dragTensionRatio <= 0.65) {
             tensionHapticFiredRef.current = false;
           }

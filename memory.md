@@ -6,6 +6,8 @@ Guest rooms and shares now earn social counters on success, not on button clicks
 
 ---
 
+Local acceptance, December 25: The app now waits for the player profile before joining a shared room link. Room polling no longer restarts the opening animation. The Worker uses a stable named Durable Object lookup in the pinned runtime. The tension pulse honors the haptics preference. Browser coverage uses dummy identities and a local Worker, not a live provider.
+
 ## 1. User Constraints & Hosting Stack
 - **Budget Constraint:** User has a **Vercel paid plan** and **Google Play Store developer account** already paid for, and wants **$0 in additional subscriptions**.
 - **Deployment Target (Web + Backend):** **Vercel** (Functions with **Fluid Compute** supporting WebSockets + REST API).

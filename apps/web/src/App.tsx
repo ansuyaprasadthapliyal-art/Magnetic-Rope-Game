@@ -360,6 +360,7 @@ export const App: React.FC = () => {
     return false;
   };
 
+  const finishIntro = useCallback(() => setShowIntro(false), []);
   const forceUpdate = useCallback(() => setRenderTick((t) => t + 1), []);
   const getServerNowMs = useCallback(
     () => remoteClientRef.current?.getServerNowMs() ?? Date.now(),
@@ -630,37 +631,46 @@ export const App: React.FC = () => {
     [commitOnlineResult, forceUpdate]
   );
 
-  // Support /join/CODE deep links and auto-reconnect active room after page reload
+  // Wait for the signed-in profile before consuming a shared link or restoring a room.
+  const enteredRoomAs = useRef<string | null>(null);
+  const roomUserId = authUser?.provider === 'GOOGLE' && authUser.profileComplete !== false
+    ? authUser.id
+    : null;
   useEffect(() => {
+    const client = remoteClientRef.current;
     const match = window.location.pathname.match(/^\/join\/([A-Za-z0-9]{4,8})$/i);
-    if (match) {
-      if (!remoteClientRef.current?.isGoogleAuthenticated) {
+    if (!roomUserId || !client) {
+      enteredRoomAs.current = null;
+      if (match && !client?.isGoogleAuthenticated) {
         setAuthGateReason('Continue with Google to join this Private Room.');
-        setAuthGateMode('GOOGLE_SIGNIN');
-        return;
       }
-      const code = match[1].toUpperCase();
+      return;
+    }
+    if (enteredRoomAs.current === roomUserId) return;
+    enteredRoomAs.current = roomUserId;
+    if (match) {
       void (async () => {
         try {
-          const room = await remoteClientRef.current!.joinRoomByCode(code, magnetSkins.equipped);
+          const room = await client.joinRoomByCode(match[1].toUpperCase(), magnetSkins.equipped);
+          if (client.user?.id !== roomUserId) return;
           connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
             roomId: room.roomId,
             snapshot: room.snapshot,
           });
+          window.history.replaceState(window.history.state, '', '/' + window.location.search + window.location.hash);
         } catch (err: any) {
-          setHubStatus(err?.message ?? 'Could not join room code');
+          if (client.user?.id === roomUserId) setHubStatus(err?.message ?? 'Could not join room code');
         }
       })();
       return;
     }
-
-    const savedRoom = remoteClientRef.current?.getSavedActiveRoom();
-    if (savedRoom && remoteClientRef.current?.isGoogleAuthenticated) {
+    const savedRoom = client.getSavedActiveRoom();
+    if (savedRoom) {
       connectToOnlineRoom(savedRoom.wsUrl, savedRoom.roomToken, savedRoom.roomCode, {
         roomId: savedRoom.roomId,
       });
     }
-  }, [connectToOnlineRoom]);
+  }, [roomUserId, magnetSkins.equipped, connectToOnlineRoom]);
 
   const startOfflineMatch = (
     config: RoomConfig,
@@ -1972,7 +1982,7 @@ export const App: React.FC = () => {
         </Suspense>
       </main>
 
-      {showIntro && <OpeningIntro onComplete={() => setShowIntro(false)} />}
+      {showIntro && <OpeningIntro onComplete={finishIntro} />}
 
       {rankUpReveal && (
         <RankUpRevealModal

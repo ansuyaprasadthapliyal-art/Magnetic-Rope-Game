@@ -1,6 +1,6 @@
 import type { WorkerKeyValueStore } from '@mrg/database/worker';
 import { getRuntimeDeps, type Env } from './env.js';
-import { readRoomLocationHint } from './region.js';
+import { readRoomLocationHint, roomRelay } from './region.js';
 
 /**
  * Schedules (or cancels) the authoritative auto-ready alarm on the same
@@ -15,9 +15,7 @@ export async function setMatchStartAlarm(
   payload: { roundId: string; atMs: number | null }
 ): Promise<void> {
   const locationHint = await readRoomLocationHint(store, roomId, request);
-  const stub = locationHint
-    ? env.ROOM_RELAY.getByName(roomId, { locationHint })
-    : env.ROOM_RELAY.getByName(roomId);
+  const stub = roomRelay(env.ROOM_RELAY, roomId, locationHint);
   const deps = getRuntimeDeps(env, request.url);
 
   try {
@@ -44,9 +42,7 @@ export async function getLiveDoState(
 ): Promise<{ snapshot: unknown; lastSimulation: unknown } | null> {
   try {
     const locationHint = await readRoomLocationHint(store, roomId, request);
-    const stub = locationHint
-      ? env.ROOM_RELAY.getByName(roomId, { locationHint })
-      : env.ROOM_RELAY.getByName(roomId);
+    const stub = roomRelay(env.ROOM_RELAY, roomId, locationHint);
     const res = await stub.fetch(
       new Request(`https://relay.internal/internal/rooms/${roomId}/state`, { method: 'GET' })
     );
@@ -65,9 +61,7 @@ export async function invalidateDoRoom(
 ): Promise<void> {
   try {
     const locationHint = await readRoomLocationHint(store, roomId, request);
-    const stub = locationHint
-      ? env.ROOM_RELAY.getByName(roomId, { locationHint })
-      : env.ROOM_RELAY.getByName(roomId);
+    const stub = roomRelay(env.ROOM_RELAY, roomId, locationHint);
     await stub.fetch(
       new Request(`https://relay.internal/internal/rooms/${roomId}/invalidate`, { method: 'POST' })
     );
