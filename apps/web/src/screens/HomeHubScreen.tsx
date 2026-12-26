@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
 import { AboutUsContent } from '../components/AboutUsModal';
+import { COUNTRIES, detectDefaultCountry } from '../engine/countries';
 import type { IncomingRoomInvite } from '../engine/invites';
 import {
   xpNeededForLevel,
@@ -32,12 +33,14 @@ function HubDialog({ label, close, children }: {
 interface HomeHubScreenProps {
   playerName: string;
   avatarUrl?: string | null;
+  country?: string | null;
   ropeSize: RopeSize;
   surface: SurfaceTheme;
   turnTimerSec: number;
   progression: PlayerProgressionState;
   onChangeRopeSize: (size: RopeSize) => void;
   onChangeTurnTimer: (sec: number) => void;
+  onChangeCountry?: (country: string) => void;
   onOpenOfflineSetup: () => void;
   onlineReady: boolean;
   onStartQuickMatch: (ranked: boolean) => void;
@@ -57,7 +60,9 @@ interface HomeHubScreenProps {
 export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   playerName,
   avatarUrl,
+  country,
   progression,
+  onChangeCountry,
   onOpenOfflineSetup,
   onlineReady,
   onStartQuickMatch,
@@ -649,6 +654,31 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               <SpriteIcon name="gear" size={20} />
               Settings
             </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontWeight: 700, fontSize: '0.9rem', flexShrink: 0 }}>Country</span>
+              <select
+                aria-label="Country"
+                value={country || detectDefaultCountry()}
+                onChange={(e) => onChangeCountry?.(e.target.value)}
+                style={{
+                  maxWidth: '190px',
+                  width: '100%',
+                  padding: '6px 10px',
+                  borderRadius: '10px',
+                  border: '1.5px solid #D9C9A5',
+                  background: '#FFFDF7',
+                  fontWeight: 700,
+                  fontSize: '0.8rem',
+                  color: 'var(--ink-dark)',
+                }}
+              >
+                {COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.flag} {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Sound Effects</span>
               <button

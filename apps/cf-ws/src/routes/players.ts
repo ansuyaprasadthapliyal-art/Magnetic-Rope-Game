@@ -9,6 +9,7 @@ export interface PlayerSearchRow {
   id: string;
   playerUid: string | null;
   username: string;
+  country: string | null;
   avatarUrl: string | null;
   level: number;
   xp: number;
@@ -39,11 +40,11 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    const callerId = claims && claims.provider === 'GOOGLE' ? claims.sub : null;
+    const callerId = claims ? claims.sub : null;
 
     const norm = cleaned.toLowerCase();
     const isNumericUid = /^\d{4,8}$/.test(cleaned);
-    const cacheKey = `search:players:v10:${norm}:${limit}`;
+    const cacheKey = `search:players:v11:${norm}:${limit}`;
 
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;
@@ -86,6 +87,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
           id: string;
           player_uid?: string | null;
           username: string;
+          country?: string | null;
           avatar_url?: string | null;
           prog_state?: string | null;
           mmr: number | string;
@@ -101,6 +103,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
                 u.id,
                 u.player_uid::text AS player_uid,
                 u.username,
+                u.country,
                 u.avatar_url,
                 p.state AS prog_state,
                 COALESCE(r.mmr, 1000) AS mmr,
@@ -124,6 +127,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
                 u.id,
                 u.player_uid::text AS player_uid,
                 u.username,
+                u.country,
                 u.avatar_url,
                 p.state AS prog_state,
                 COALESCE(r.mmr, 1000) AS mmr,
@@ -212,6 +216,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               id,
               playerUid: row.player_uid ? String(row.player_uid) : null,
               username: String(row.username),
+              country: typeof row.country === 'string' && row.country.length === 2 ? row.country.toUpperCase() : null,
               avatarUrl,
               level,
               xp,

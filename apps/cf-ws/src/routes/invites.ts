@@ -44,8 +44,8 @@ export function registerWorkerInviteRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -100,7 +100,7 @@ export function registerWorkerInviteRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
+    if (!claims) {
       return c.json({ invites: [] });
     }
 
@@ -114,8 +114,8 @@ export function registerWorkerInviteRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
     const inviteId = c.req.param('id');

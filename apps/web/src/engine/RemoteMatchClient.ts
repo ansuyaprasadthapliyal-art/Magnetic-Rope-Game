@@ -36,6 +36,7 @@ export interface AuthUserProfile {
   id: string;
   playerUid?: string | null;
   username: string;
+  country?: string | null;
   avatarUrl?: string | null;
   mmr: number;
   wins: number;
@@ -358,12 +359,39 @@ export class RemoteMatchClient {
     }
   }
 
+  get isAuthenticated(): boolean {
+    return Boolean(this.authToken && this.user?.id);
+  }
+
   get isGoogleAuthenticated(): boolean {
-    return Boolean(this.authToken && this.user?.provider === 'GOOGLE');
+    return Boolean(this.authToken && this.user?.id);
   }
 
   get sessionToken(): string | null {
     return this.authToken;
+  }
+
+  async loginAsGuest(profile: {
+    username: string;
+    avatarUrl?: string | null;
+    country: string;
+  }): Promise<AuthUserProfile> {
+    const res = await fetch(`${this.apiBase}/v1/auth/guest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        username: profile.username.trim(),
+        avatarUrl: profile.avatarUrl ?? null,
+        country: profile.country.trim().toUpperCase(),
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Could not create player profile');
+    }
+    const data = await res.json();
+    this.saveSession(data.token, data.user);
+    return data.user;
   }
 
   async loginWithGoogle(credential: string): Promise<AuthUserProfile> {
@@ -381,15 +409,19 @@ export class RemoteMatchClient {
     return data.user;
   }
 
-  async updateProfileName(username: string): Promise<AuthUserProfile> {
-    if (!this.authToken) throw new Error('GOOGLE_AUTH_REQUIRED');
+  async updateProfileName(username: string, country?: string): Promise<AuthUserProfile> {
+    if (!this.authToken) throw new Error('AUTH_REQUIRED');
+    const body: { username: string; country?: string } = { username };
+    if (country && /^[A-Za-z]{2}$/.test(country)) {
+      body.country = country.toUpperCase();
+    }
     const res = await fetch(`${this.apiBase}/v1/me`, {
       method: 'PATCH',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${this.authToken}`,
       },
-      body: JSON.stringify({ username }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -398,6 +430,49 @@ export class RemoteMatchClient {
     const data = await res.json();
     this.saveSession(data.token, data.user);
     return data.user;
+  }
+
+  async updateProfileCountry(country: string): Promise<AuthUserProfile> {
+    if (!this.authToken) throw new Error('AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/me`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.authToken}`,
+      },
+      body: JSON.stringify({ country: country.trim().toUpperCase() }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Country update failed');
+    }
+    const data = await res.json();
+    this.saveSession(data.token, data.user);
+    return data.user;
+  }
+
+  async updateProfileAvatar(avatarUrl: string): Promise<AuthUserProfile> {
+    if (!this.authToken) throw new Error('AUTH_REQUIRED');
+    const res = await fetch(`${this.apiBase}/v1/me/avatar`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.authToken}`,
+      },
+      body: JSON.stringify({ avatarUrl }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error ?? 'Avatar update failed');
+    }
+    const data = await res.json();
+    const updatedUser: AuthUserProfile = {
+      ...(this.user as AuthUserProfile),
+      ...(data.user ?? {}),
+      avatarUrl: data.avatarUrl ?? data.user?.avatarUrl ?? avatarUrl,
+    };
+    this.saveSession(this.authToken, updatedUser);
+    return updatedUser;
   }
 
   async createCustomRoom(

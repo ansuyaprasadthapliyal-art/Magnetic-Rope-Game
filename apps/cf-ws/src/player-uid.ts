@@ -71,6 +71,7 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
     friendsUidSchemaReady = (async () => {
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS player_uid BIGINT`;
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(2)`;
       // Allow two players to share the same display name; identity is strictly UUID + unique 8-digit player_uid.
       try {
         await sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_username_key`;

@@ -226,7 +226,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const restored = remoteClientRef.current?.user;
-    if (restored && restored.provider === 'GOOGLE') {
+    if (restored && restored.id) {
       setAuthUser(restored);
       setPlayerName(restored.username);
       if (restored.profileComplete === false) {
@@ -238,12 +238,12 @@ export const App: React.FC = () => {
 
   }, []);
 
-  // Refresh cached Google profile from /v1/me so 8-digit playerUid & avatar stay current without forcing re-login.
+  // Refresh cached player profile from /v1/me so 8-digit playerUid, avatar & country stay current.
   useEffect(() => {
     const client = remoteClientRef.current;
     const token = client?.sessionToken;
-    if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
-    if (authUser.playerUid && authUser.avatarUrl) return;
+    if (!authUser || !token) return;
+    if (authUser.playerUid && authUser.avatarUrl && authUser.country) return;
     let cancelled = false;
     let retryTimer: number | null = null;
     const loadMe = (attempt: number) => {
@@ -289,12 +289,12 @@ export const App: React.FC = () => {
       cancelled = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [authUser?.id, authUser?.provider, authUser?.playerUid, authUser?.avatarUrl]);
+  }, [authUser?.id, authUser?.playerUid, authUser?.avatarUrl, authUser?.country]);
 
   // Sync local progression (level, xp, wins, gamesPlayed) ONLY when values actually changed.
   useEffect(() => {
     const token = remoteClientRef.current?.sessionToken;
-    if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
+    if (!authUser || !token) return;
     const syncKey = `${authUser.id}:${progression.level}:${progression.xp}:${progression.gamesPlayed}:${progression.gamesWon}`;
     try {
       if (localStorage.getItem('mrg_last_prog_sync_v1') === syncKey) return;
@@ -422,11 +422,32 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSaveProfileName = async (name: string) => {
+  const handleCreateGuestProfile = async (profile: {
+    username: string;
+    avatarUrl: string;
+    country: string;
+  }) => {
+    setAuthBusy(true);
+    setAuthStatus('Creating your player profile...');
+    try {
+      const user = await remoteClientRef.current!.loginAsGuest(profile);
+      setAuthUser(user);
+      setPlayerName(user.username);
+      setAuthStatus(null);
+      setAuthGateReason(null);
+      setAuthGateMode('NONE');
+    } catch (err: any) {
+      setAuthStatus(err?.message ?? 'Could not start online profile');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSaveProfileName = async (name: string, country?: string) => {
     setAuthBusy(true);
     setAuthStatus(null);
     try {
-      const updated = await remoteClientRef.current!.updateProfileName(name);
+      const updated = await remoteClientRef.current!.updateProfileName(name, country);
       setAuthUser(updated);
       setPlayerName(updated.username);
       setAuthGateMode('NONE');
@@ -434,6 +455,16 @@ export const App: React.FC = () => {
       setAuthStatus(err?.message ?? 'Could not save name');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleUpdateCountry = (country: string) => {
+    if (!country || country.length !== 2) return;
+    setAuthUser((prev) => (prev ? { ...prev, country } : prev));
+    if (authUser && remoteClientRef.current) {
+      void remoteClientRef.current.updateProfileCountry(country).then((u) => {
+        setAuthUser(u);
+      }).catch(() => {});
     }
   };
 
@@ -453,7 +484,7 @@ export const App: React.FC = () => {
       }
       return true;
     }
-    setAuthGateReason(`Continue with Google to access ${actionLabel}.`);
+    setAuthGateReason(`Pick your name, avatar & country to access ${actionLabel}.`);
     setAuthGateMode('GOOGLE_SIGNIN');
     return false;
   };
@@ -731,7 +762,7 @@ export const App: React.FC = () => {
 
   // Wait for the signed-in profile before consuming a shared link or restoring a room.
   const enteredRoomAs = useRef<string | null>(null);
-  const roomUserId = authUser?.provider === 'GOOGLE' && authUser.profileComplete !== false
+  const roomUserId = authUser && authUser.profileComplete !== false
     ? authUser.id
     : null;
   useEffect(() => {
@@ -740,7 +771,7 @@ export const App: React.FC = () => {
     if (!roomUserId || !client) {
       enteredRoomAs.current = null;
       if (match && !client?.isGoogleAuthenticated) {
-        setAuthGateReason('Continue with Google to join this Private Room.');
+        setAuthGateReason('Pick your name, avatar & country to join this Private Room.');
       }
       return;
     }
@@ -1777,7 +1808,7 @@ export const App: React.FC = () => {
       <BottomNavBar
         activeTab={activeTab}
         dailyBadgeCount={dailyBadgeCount}
-        isAuthenticated={authUser?.provider === 'GOOGLE'}
+        isAuthenticated={Boolean(authUser)}
         apiReachable={apiReachable}
         onSelectTab={(tab) => {
           if (tab === 'ROOMS' && !requireGoogleForOnline('Private Custom Rooms')) {
@@ -1800,12 +1831,14 @@ export const App: React.FC = () => {
           <HomeHubScreen
             playerName={playerName}
             avatarUrl={authUser?.avatarUrl}
+            country={authUser?.country}
             ropeSize={ropeSize}
             surface={surface}
             turnTimerSec={turnTimerSec}
             progression={progression}
             onChangeRopeSize={setRopeSize}
             onChangeTurnTimer={setTurnTimerSec}
+            onChangeCountry={handleUpdateCountry}
             onOpenOfflineSetup={() => setShowOfflineSetup(true)}
             onlineReady={Boolean(authUser && apiReachable)}
             onStartQuickMatch={() => void handleQuickMatch()}
@@ -1973,7 +2006,7 @@ export const App: React.FC = () => {
             progression={progression}
             unlockedSkinsCount={magnetSkins.unlocked.length}
             bestStreak={profileExtras.bestStreak}
-            hasGoogleAuth={authUser?.provider === 'GOOGLE'}
+            hasGoogleAuth={Boolean(authUser)}
             privateRoomsHosted={profileExtras.privateRoomsHosted}
             invitesSent={profileExtras.invitesSent}
           />
@@ -2028,7 +2061,7 @@ export const App: React.FC = () => {
             unlockedSkinsCount={magnetSkins.unlocked.length}
             onSaveName={(name) => {
               setPlayerName(name);
-              if (authUser?.provider === 'GOOGLE' && remoteClientRef.current) {
+              if (authUser && remoteClientRef.current) {
                 void remoteClientRef.current.updateProfileName(name).catch(() => {});
               } else {
                 updateProfileExtras({ guestDisplayName: name });
@@ -2077,13 +2110,25 @@ export const App: React.FC = () => {
             }}
             onOpenCustomize={() => setActiveTab('COLLECTION')}
             onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
-            onAvatarUpdated={(avatarUrl) =>
-              setAuthUser((prev) => (prev ? { ...prev, avatarUrl } : prev))
-            }
+            onChangeCountry={handleUpdateCountry}
+            onAvatarUpdated={(avatarUrl) => {
+              setAuthUser((prev) => {
+                if (!prev) return prev;
+                const next = { ...prev, avatarUrl };
+                try {
+                  const raw = localStorage.getItem('mrg_auth_session');
+                  if (raw) {
+                    const parsed = JSON.parse(raw) as { token?: string; user?: AuthUserProfile };
+                    localStorage.setItem('mrg_auth_session', JSON.stringify({ ...parsed, user: next }));
+                  }
+                } catch {}
+                return next;
+              });
+            }}
             onLogout={handleLogout}
             onDeleteAccount={() => {
               const token = remoteClientRef.current?.sessionToken;
-              if (authUser?.provider === 'GOOGLE' && token) {
+              if (authUser && token) {
                 void fetch(`${getDefaultApiBase()}/v1/me`, {
                   method: 'DELETE',
                   headers: { Authorization: `Bearer ${token}` },
@@ -2137,16 +2182,18 @@ export const App: React.FC = () => {
         <AuthGateModal
           mode={authGateMode}
           initialName={playerName}
+          initialAvatar={authUser?.avatarUrl}
+          initialCountry={authUser?.country}
           reasonMessage={authGateReason}
           busy={authBusy}
           error={authStatus}
-          onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
+          onCreateGuestProfile={(profile) => void handleCreateGuestProfile(profile)}
           onSkipOffline={() => {
             setAuthGateMode('NONE');
             setAuthGateReason(null);
             setAuthStatus(null);
           }}
-          onSaveName={(name) => void handleSaveProfileName(name)}
+          onSaveName={(name, country) => void handleSaveProfileName(name, country)}
         />
       )}
     </div>

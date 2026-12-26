@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { signJwt, verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureUserPlayerUid } from '../player-uid.js';
+import { ensureFriendsAndUidSchema, ensureUserPlayerUid } from '../player-uid.js';
 
 interface GoogleTokenInfo {
   sub: string;
@@ -15,20 +15,52 @@ interface GoogleTokenInfo {
 export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post('/v1/auth/guest', async (c) => {
     const deps = getRuntimeDeps(c.env, c.req.url);
-    const body = (await c.req.json().catch(() => ({}))) as { username?: string };
-    const rawName = body?.username?.trim();
-    const userId = crypto.randomUUID();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      username?: string;
+      avatarUrl?: string | null;
+      country?: string | null;
+    };
+    const rawName = (body?.username ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 20);
+    let userId: string = crypto.randomUUID();
     const suffix = userId.slice(0, 4).toUpperCase();
-    const username = rawName && rawName.length >= 2 ? rawName.slice(0, 24) : `Magnet_${suffix}`;
+    const username = rawName && rawName.length >= 2 && !/^\d{8}$/.test(rawName) ? rawName : `Player_${suffix}`;
+    const rawAvatar = typeof body?.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
+    const isPresetAvatar = /^\/assets\/avatars\/avatar-(0[1-9]|1[0-9]|20)\.webp$/.test(rawAvatar);
+    const isDataAvatar = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(rawAvatar) && rawAvatar.length <= 42_000;
+    const avatarUrl = isPresetAvatar || isDataAvatar ? rawAvatar : '/assets/avatars/avatar-01.webp';
+    const rawCountry = typeof body?.country === 'string' ? body.country.trim().toUpperCase() : 'IN';
+    const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : 'IN';
+    let playerUid: string | null = null;
+
+    if (deps.sql) {
+      try {
+        await ensureFriendsAndUidSchema(deps.sql);
+        const inserted = (await deps.sql`
+          INSERT INTO users (username, auth_provider, provider_sub, avatar_url, country)
+          VALUES (${username}, 'GUEST', ${userId}, ${avatarUrl}, ${country})
+          RETURNING id::text AS id
+        `) as Array<{ id: string }>;
+        if (inserted.length > 0) userId = inserted[0].id;
+        playerUid = await ensureUserPlayerUid(deps.sql, userId);
+      } catch {
+        // Fallback cleanly if Postgres is temporarily unreachable.
+      }
+    }
 
     const profile = {
       id: userId,
+      playerUid,
       username,
-      avatarUrl: null as string | null,
+      avatarUrl,
+      country,
       mmr: 1000,
       wins: 0,
       losses: 0,
       provider: 'GUEST' as const,
+      profileComplete: true,
     };
     await deps.store.set(`user:profile:${userId}`, JSON.stringify(profile), 86400 * 30);
 
@@ -37,7 +69,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
         sub: userId,
         username,
         provider: 'GUEST',
-        exp: Math.floor(Date.now() / 1000) + 86400 * 7,
+        exp: Math.floor(Date.now() / 1000) + 86400 * 30,
       },
       deps.jwtSecret
     );
@@ -166,7 +198,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       ? JSON.parse(raw)
       : { id: claims.sub, playerUid: null, username: claims.username, avatarUrl: null, mmr: 1000, wins: 0, losses: 0 };
 
-    if (claims.provider === 'GOOGLE' && deps.sql) {
+    if (deps.sql) {
       const uid = await ensureUserPlayerUid(deps.sql, claims.sub);
       if (uid && profile.playerUid !== uid) {
         profile.playerUid = uid;
@@ -182,30 +214,32 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
-    const body = (await c.req.json().catch(() => ({}))) as { username?: string };
-    const cleanName = (body?.username ?? '')
-      .replace(/[\u0000-\u001F\u007F]/g, '')
-      .trim()
-      .slice(0, 20);
+    const body = (await c.req.json().catch(() => ({}))) as { username?: string; country?: string };
+    const raw = await deps.store.get(`user:profile:${claims.sub}`);
+    const existing = raw
+      ? JSON.parse(raw)
+      : { id: claims.sub, username: claims.username, avatarUrl: null, country: 'IN', mmr: 1000, wins: 0, losses: 0, provider: claims.provider };
+
+    const cleanName = typeof body?.username === 'string'
+      ? body.username.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 20)
+      : existing.username;
     if (!cleanName || cleanName.length < 2) {
       return c.json({ error: 'INVALID_USERNAME' }, 400);
     }
     if (/^\d{8}$/.test(cleanName)) {
       return c.json({ error: 'USERNAME_CANNOT_BE_UID' }, 400);
     }
+    const rawCountry = typeof body?.country === 'string' ? body.country.trim().toUpperCase() : existing.country;
+    const country = /^[A-Z]{2}$/.test(rawCountry || '') ? rawCountry : (existing.country || 'IN');
 
-    const raw = await deps.store.get(`user:profile:${claims.sub}`);
-    const existing = raw
-      ? JSON.parse(raw)
-      : { id: claims.sub, avatarUrl: null, mmr: 1000, wins: 0, losses: 0, provider: 'GOOGLE' };
-    const updated = { ...existing, username: cleanName, profileComplete: true };
+    const updated = { ...existing, username: cleanName, country, profileComplete: true };
 
     const sqlPromise = deps.sql
-      ? deps.sql`UPDATE users SET username = ${cleanName}, last_seen_at = NOW() WHERE id = ${claims.sub}`.catch(
+      ? deps.sql`UPDATE users SET username = ${cleanName}, country = ${country}, last_seen_at = NOW() WHERE id = ${claims.sub}::uuid`.catch(
           () => {}
         )
       : Promise.resolve();
@@ -219,7 +253,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       {
         sub: claims.sub,
         username: cleanName,
-        provider: 'GOOGLE',
+        provider: claims.provider,
         exp: Math.floor(Date.now() / 1000) + 86400 * 30,
       },
       deps.jwtSecret
@@ -228,22 +262,23 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     return c.json({ token: refreshedToken, user: updated });
   });
 
-  // Update profile avatar ($0 safe: strict MIME + size cap, blocks SVG/XSS)
+  // Update profile avatar ($0 safe: preset avatars + strict MIME/size cap, blocks SVG/XSS)
   app.patch('/v1/me/avatar', async (c) => {
     const deps = getRuntimeDeps(c.env, c.req.url);
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
     const body = (await c.req.json().catch(() => ({}))) as { avatarUrl?: string | null };
     const avatarUrl = typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
 
+    const isPresetAvatar = /^\/assets\/avatars\/avatar-(0[1-9]|1[0-9]|20)\.webp$/.test(avatarUrl);
     const isAllowedGoogle = /^https:\/\/lh\d+\.googleusercontent\.com\/[A-Za-z0-9_=\-\/]+$/.test(avatarUrl);
     const isAllowedDataImg = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(avatarUrl);
-    if (!avatarUrl || (!isAllowedGoogle && !isAllowedDataImg) || avatarUrl.length > 42_000) {
+    if (!avatarUrl || (!isPresetAvatar && !isAllowedGoogle && !isAllowedDataImg) || avatarUrl.length > 42_000) {
       return c.json({ error: 'INVALID_AVATAR' }, 400);
     }
 
@@ -269,8 +304,8 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
     const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
@@ -308,8 +343,8 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    if (!claims || claims.provider !== 'GOOGLE') {
-      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    if (!claims) {
+      return c.json({ error: 'AUTH_REQUIRED' }, 401);
     }
 
     if (deps.sql) {

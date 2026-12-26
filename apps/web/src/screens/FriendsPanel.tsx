@@ -9,6 +9,7 @@ import {
   sendFriendRequest,
   type PlayerSummary,
 } from '../engine/friends';
+import { getCountryFlag } from '../engine/countries';
 import { getCurrentRank, getRankThumbUrl } from '../engine/ranks';
 import { xpNeededForLevel } from '../engine/progression';
 
@@ -95,7 +96,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
 
   const handleAddFriend = async (player: PlayerSummary) => {
     if (!isGoogleSignedIn || !sessionToken) {
-      setFeedback('Sign in with Google to add friends (max 40).');
+      setFeedback('Tap Play Online first to set up your profile and add friends (max 40).');
       return;
     }
     setBusyId(player.id);
@@ -206,7 +207,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                 textOverflow: 'ellipsis',
               }}
             >
-              {p.username}
+              {p.country ? `${getCountryFlag(p.country)} ` : ''}{p.username}
             </span>
             {p.playerUid && (
               <span style={{ fontSize: '0.64rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.14)', padding: '1px 6px', borderRadius: '6px', flexShrink: 0 }}>
@@ -357,7 +358,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
       {tab === 'FRIENDS' && (
         !isGoogleSignedIn ? (
           <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
-            Sign in with Google to get your 8-digit Player UID and add up to {MAX_FRIENDS} friends.
+            Tap Play Online to get your 8-digit Player UID and add up to {MAX_FRIENDS} friends.
           </div>
         ) : friends.length === 0 ? (
           <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
@@ -400,7 +401,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
       {tab === 'REQUESTS' && (
         !isGoogleSignedIn ? (
           <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
-            Sign in with Google to manage friend requests.
+            Tap Play Online first to manage friend requests.
           </div>
         ) : incoming.length === 0 && outgoing.length === 0 ? (
           <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>

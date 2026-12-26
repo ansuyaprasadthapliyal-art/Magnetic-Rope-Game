@@ -8,6 +8,7 @@ export interface PlayerSummary {
   id: string;
   playerUid: string | null;
   username: string;
+  country?: string | null;
   avatarUrl: string | null;
   level: number;
   xp: number;
@@ -46,6 +47,7 @@ export async function searchPlayers(
     id: p.id,
     playerUid: p.playerUid ?? null,
     username: p.username,
+    country: p.country ?? null,
     avatarUrl: p.avatarUrl ?? null,
     level: typeof p.level === 'number' && p.level >= 1 ? Math.floor(p.level) : 1,
     xp: typeof p.xp === 'number' && p.xp >= 0 ? Math.floor(p.xp) : 0,

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getDefaultApiBase } from '../engine/apiConfig';
+import { getCountryFlag } from '../engine/countries';
 import { getCurrentRank, getRankThumbUrl } from '../engine/ranks';
 
 interface LeaderboardEntry {
@@ -7,6 +8,7 @@ interface LeaderboardEntry {
   id: string;
   playerUid: string | null;
   username: string;
+  country?: string | null;
   avatarUrl: string | null;
   level: number;
   xp: number;
@@ -15,7 +17,7 @@ interface LeaderboardEntry {
   losses: number;
 }
 
-const LB_STORAGE_KEY = 'mrg_lb_cache_v1';
+const LB_STORAGE_KEY = 'mrg_lb_cache_v2';
 const LB_FRESH_MS = 60_000; // Skip refetch when cached copy is under 60s old.
 
 interface CachedLb {
@@ -240,7 +242,7 @@ export const LeaderboardPanel: React.FC<{
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                       <span style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--ink-dark)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {p.username}{isMe ? ' (You)' : ''}
+                        {p.country ? `${getCountryFlag(p.country)} ` : ''}{p.username}{isMe ? ' (You)' : ''}
                       </span>
                       {p.playerUid && (
                         <span style={{ fontSize: '0.64rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.12)', padding: '1px 6px', borderRadius: '6px', flexShrink: 0 }}>
@@ -279,7 +281,7 @@ export const LeaderboardPanel: React.FC<{
           }}
         >
           <span>
-            Your Global Rank: <strong>#{myRank.rank}</strong> &bull; {myRank.username}
+            Your Global Rank: <strong>#{myRank.rank}</strong> &bull; {myRank.country ? `${getCountryFlag(myRank.country)} ` : ''}{myRank.username}
             {myRank.playerUid ? ` (#${myRank.playerUid})` : ''}
           </span>
           <span style={{ color: '#A7F3D0' }}>

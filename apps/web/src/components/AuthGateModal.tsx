@@ -1,33 +1,43 @@
 import React, { useState } from 'react';
-import { GoogleSignInButton } from './GoogleSignInButton';
+import { AvatarPickerModal } from './AvatarPickerModal';
+import { COUNTRIES, PRESET_AVATARS, detectDefaultCountry } from '../engine/countries';
 
 interface AuthGateModalProps {
   mode: 'GOOGLE_SIGNIN' | 'NAME_SETUP';
   initialName: string;
+  initialAvatar?: string | null;
+  initialCountry?: string | null;
   reasonMessage?: string | null;
   busy?: boolean;
   error?: string | null;
-  onGoogleCredential: (credential: string) => void;
+  onCreateGuestProfile: (profile: { username: string; avatarUrl: string; country: string }) => void;
   onSkipOffline: () => void;
-  onSaveName: (name: string) => void;
+  onSaveName: (name: string, country?: string) => void;
 }
 
 /**
- * Warm Cream-Parchment Auth & Profile Setup Gate:
- * - Only "Continue with Google" or "Skip (Offline Only)" (no email/password forms or guest IDs).
- * - After Google Sign-In, prompts the user to confirm/enter their Display Name.
+ * Kid-friendly, no-Google-required Online Profile Setup:
+ * - Pick a display name, choose one of 20 avatars (or upload a photo), and select your country.
+ * - Creates a persistent 8-digit UID account so kids can play online right away!
  */
 export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   mode,
   initialName,
+  initialAvatar,
+  initialCountry,
   reasonMessage,
   busy,
   error,
-  onGoogleCredential,
+  onCreateGuestProfile,
   onSkipOffline,
   onSaveName,
 }) => {
-  const [name, setName] = useState(initialName);
+  const [name, setName] = useState(initialName || '');
+  const [avatarUrl, setAvatarUrl] = useState(initialAvatar || PRESET_AVATARS[0]);
+  const [country, setCountry] = useState(initialCountry || detectDefaultCountry());
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const canSubmit = !busy && name.trim().length >= 2 && country.length === 2;
 
   return (
     <div
@@ -47,77 +57,166 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
         className="parchment-card"
         style={{
           width: '100%',
-          maxWidth: '400px',
-          padding: '26px 22px',
+          maxWidth: '410px',
+          padding: '24px 20px',
           textAlign: 'center',
           display: 'flex',
           flexDirection: 'column',
-          gap: '14px',
+          gap: '13px',
+          maxHeight: '92dvh',
+          overflowY: 'auto',
         }}
       >
         <div
           style={{
             fontFamily: "'Cinzel', Georgia, serif",
-            fontSize: '1.35rem',
+            fontSize: '1.28rem',
             fontWeight: 800,
             color: 'var(--ink-dark)',
           }}
         >
-          {mode === 'GOOGLE_SIGNIN' ? 'MAGNETIC ROPE GAME' : 'SET UP YOUR PROFILE'}
+          {mode === 'GOOGLE_SIGNIN' ? 'PLAY ONLINE' : 'UPDATE YOUR PROFILE'}
         </div>
 
-        {mode === 'GOOGLE_SIGNIN' ? (
-          <>
-            <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', lineHeight: 1.45 }}>
-              {reasonMessage ??
-                'Continue with Google to set up your player profile and unlock Online Matchmaking & Private Rooms.'}
-            </p>
+        <p style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', lineHeight: 1.4, margin: 0 }}>
+          {reasonMessage ??
+            'Pick your name, avatar & country to jump straight into Online Matches — no sign-in needed!'}
+        </p>
 
-            <GoogleSignInButton onCredential={onGoogleCredential} />
-
-            <div style={{ height: '1px', background: 'var(--cream-border)', margin: '2px 0' }} />
-
-            <button
-              type="button"
-              className="btn-cream"
-              disabled={busy}
-              onClick={onSkipOffline}
-              style={{ width: '100%', fontSize: '0.82rem' }}
-            >
-              Skip (Offline Pass &amp; Play Only)
-            </button>
-          </>
-        ) : (
-          <>
-            <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
-              Enter the player name other challengers will see in online matches:
-            </p>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={20}
-              placeholder="Your player name"
-              style={{
-                width: '100%',
-                background: '#fffaf2',
-                border: '1.5px solid #c69a53',
-                borderRadius: '10px',
-                padding: '11px 12px',
-                fontWeight: 700,
-                fontSize: '0.95rem',
-                color: 'var(--ink-dark)',
-                textAlign: 'center',
-              }}
+        {/* Avatar selector trigger */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            aria-label="Choose avatar"
+            style={{
+              position: 'relative',
+              width: '82px',
+              height: '82px',
+              borderRadius: '50%',
+              padding: 0,
+              border: '3px solid #16C784',
+              background: '#ECFDF5',
+              overflow: 'hidden',
+              cursor: 'pointer',
+              boxShadow: '0 6px 16px rgba(11, 74, 62, 0.22)',
+            }}
+          >
+            <img
+              src={avatarUrl}
+              alt="Selected avatar"
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />
-            <button
-              type="button"
-              className="btn-copper"
-              disabled={busy || name.trim().length < 2}
-              onClick={() => onSaveName(name.trim())}
-            >
-              {busy ? 'SAVING...' : 'SAVE & CONTINUE'}
-            </button>
-          </>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#0B7A5C',
+              fontWeight: 800,
+              fontSize: '0.76rem',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              padding: '2px 6px',
+            }}
+          >
+            Change Avatar or Upload Photo
+          </button>
+        </div>
+
+        {/* Display Name */}
+        <div style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <label
+            htmlFor="setup-player-name"
+            style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--ink-dark)', paddingLeft: '2px' }}
+          >
+            Player Name *
+          </label>
+          <input
+            id="setup-player-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={20}
+            placeholder="e.g. MagnetHero"
+            style={{
+              width: '100%',
+              background: '#fffaf2',
+              border: '1.5px solid #c69a53',
+              borderRadius: '10px',
+              padding: '10px 12px',
+              fontWeight: 700,
+              fontSize: '0.92rem',
+              color: 'var(--ink-dark)',
+              boxSizing: 'border-box',
+            }}
+          />
+        </div>
+
+        {/* Country selector */}
+        <div style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <label
+            htmlFor="setup-player-country"
+            style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--ink-dark)', paddingLeft: '2px' }}
+          >
+            Country * (shown on Leaderboard)
+          </label>
+          <select
+            id="setup-player-country"
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            style={{
+              width: '100%',
+              background: '#fffaf2',
+              border: '1.5px solid #c69a53',
+              borderRadius: '10px',
+              padding: '10px 12px',
+              fontWeight: 700,
+              fontSize: '0.9rem',
+              color: 'var(--ink-dark)',
+              boxSizing: 'border-box',
+            }}
+          >
+            <option value="">Select your country...</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.flag} {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          className="btn-emerald"
+          disabled={!canSubmit}
+          onClick={() => {
+            if (mode === 'GOOGLE_SIGNIN') {
+              onCreateGuestProfile({ username: name.trim(), avatarUrl, country });
+            } else {
+              onSaveName(name.trim(), country);
+            }
+          }}
+          style={{ width: '100%', padding: '12px', fontSize: '0.92rem', fontWeight: 900, marginTop: '4px' }}
+        >
+          {busy
+            ? 'SAVING...'
+            : mode === 'GOOGLE_SIGNIN'
+              ? 'PLAY ONLINE'
+              : 'SAVE & CONTINUE'}
+        </button>
+
+        {mode === 'GOOGLE_SIGNIN' && (
+          <button
+            type="button"
+            className="btn-cream"
+            disabled={busy}
+            onClick={onSkipOffline}
+            style={{ width: '100%', fontSize: '0.8rem' }}
+          >
+            Skip (Offline Pass &amp; Play Only)
+          </button>
         )}
 
         {error && (
@@ -126,6 +225,17 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
           </div>
         )}
       </div>
+
+      {pickerOpen && (
+        <AvatarPickerModal
+          currentAvatar={avatarUrl}
+          onSelect={(nextUrl) => {
+            setAvatarUrl(nextUrl);
+            setPickerOpen(false);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   );
 };

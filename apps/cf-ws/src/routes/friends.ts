@@ -10,6 +10,7 @@ export interface FriendEntry {
   id: string;
   playerUid: string | null;
   username: string;
+  country: string | null;
   avatarUrl: string | null;
   level: number;
   xp: number;
@@ -26,7 +27,7 @@ async function requireGoogleUser(
   const authHeader = c.req.header('authorization');
   const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-  if (!claims || claims.provider !== 'GOOGLE') {
+  if (!claims) {
     return { deps, claims: null as AuthTokenClaims | null };
   }
   return { deps, claims };
@@ -56,6 +57,7 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
           u.id::text AS id,
           u.player_uid::text AS player_uid,
           u.username,
+          u.country,
           u.avatar_url,
           f.status,
           f.requested_by::text AS requested_by,
@@ -77,6 +79,7 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
         id: string;
         player_uid: string | null;
         username: string;
+        country: string | null;
         avatar_url: string | null;
         status: string;
         requested_by: string;
@@ -98,6 +101,7 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
           id: row.id,
           playerUid: row.player_uid ? String(row.player_uid) : null,
           username: row.username,
+          country: typeof row.country === 'string' && row.country.length === 2 ? row.country.toUpperCase() : null,
           avatarUrl: row.avatar_url || null,
           level: prog.level,
           xp: prog.xp,

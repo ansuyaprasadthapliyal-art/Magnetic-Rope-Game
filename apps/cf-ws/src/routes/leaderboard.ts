@@ -8,6 +8,7 @@ export interface LeaderboardEntry {
   id: string;
   playerUid: string | null;
   username: string;
+  country: string | null;
   avatarUrl: string | null;
   level: number;
   xp: number;
@@ -16,7 +17,7 @@ export interface LeaderboardEntry {
   losses: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v4';
+const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v5';
 const LEADERBOARD_REDIS_TTL_SEC = 300; // 5 minutes
 const LEADERBOARD_MEM_TTL_MS = 30_000; // 30 seconds in-isolate RAM cache
 
@@ -30,6 +31,7 @@ type RawLbRow = {
   id: string;
   player_uid: string | null;
   username: string;
+  country: string | null;
   avatar_url: string | null;
   level: number | string | null;
   xp: number | string | null;
@@ -79,6 +81,7 @@ async function hydrateRow(
     id: row.id,
     playerUid: row.player_uid ? String(row.player_uid) : null,
     username: String(row.username),
+    country: typeof row.country === 'string' && row.country.length === 2 ? row.country.toUpperCase() : null,
     avatarUrl,
     level,
     xp,
@@ -95,7 +98,7 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
     const authHeader = c.req.header('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
-    const callerId = claims && claims.provider === 'GOOGLE' ? claims.sub : null;
+    const callerId = claims ? claims.sub : null;
 
     // Search path: direct indexed SQL lookup across ALL players (no 2,000-row ceiling)
     if (rawQ.length >= 2) {
@@ -107,6 +110,7 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
             u.id::text AS id,
             u.player_uid::text AS player_uid,
             u.username,
+            u.country,
             u.avatar_url,
             COALESCE(p.level, 1) AS level,
             COALESCE(p.xp, 0) AS xp,
@@ -190,6 +194,7 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
                 u.id::text AS id,
                 u.player_uid::text AS player_uid,
                 u.username,
+                u.country,
                 u.avatar_url,
                 COALESCE(p.level, 1) AS level,
                 COALESCE(p.xp, 0) AS xp,
@@ -245,6 +250,7 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
             u.id::text AS id,
             u.player_uid::text AS player_uid,
             u.username,
+            u.country,
             u.avatar_url,
             COALESCE(p.level, 1) AS level,
             COALESCE(p.xp, 0) AS xp,

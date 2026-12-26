@@ -962,3 +962,12 @@ Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches a
 | Browser regression | Added a repeatable production-browser smoke suite with isolated guest data, no external requests, and a stalled worker test double. |
 
 Browser test: `npm run build`, `npx playwright install chromium`, then `npm --workspace @mrg/web run test:browser`. A local Chromium binary can be supplied with `MRG_TEST_CHROMIUM`. The runner starts and stops its own localhost preview. No account credentials or live services are needed. Real two-device multiplayer, physical touch/haptics and signed-in invitation acceptance remain staging checks, not completed tests.
+
+
+---
+
+## Kid-Friendly Instant Play, 20 Preset Avatars & Country Flags (December 26, 2026)
+- **Removed forced Google Sign-In:** New players (including small kids) now tap **Play Online** and set up their **Display Name**, **Avatar**, and **Country** in one simple modal (`AuthGateModal.tsx`), creating a persistent Neon account via `POST /v1/auth/guest` with an 8-digit UID, XP sync, friends, invites, and online matchmaking. Existing Google accounts (including owner `Shivam Thapliyal #13551421`) stay completely intact.
+- **20 Preset Avatars + Custom Photo Upload:** Converted all 20 avatars from `EBOOK/assets/avatars` to WebP (`apps/web/public/assets/avatars/avatar-01.webp..avatar-20.webp`, `150 KB` total) and built `AvatarPickerModal.tsx` (4×5 grid + Upload Photo compressed to `128×128` WebP).
+- **Country Flags:** Added `country` column (`VARCHAR(2)`) in `player-uid.ts`, updated Worker routes (`auth`, `leaderboard`, `players`, `friends`, `invites`, `progression`, `matchmaking`, `rooms`), bumped caches (`leaderboard:top100:v5`, `search:players:v11`, `mrg_lb_cache_v2`), added Country dropdowns to Welcome Setup, Settings (`HomeHubScreen.tsx`), and Profile (`ProfileScreen.tsx`), and rendered flags in front of names on Leaderboard, Friends, Search, and Profile.
+- **Verification & Deploy:** `@mrg/cf-ws` typecheck & deploy (`ab7d4876-175e-4435-a8b9-9ad927796dd6`), `@mrg/web` typecheck, tests (`10/10` files, `108/108` tests), build & Pages deploy (`https://d88e98c9.magnetic-rope-game.pages.dev`).

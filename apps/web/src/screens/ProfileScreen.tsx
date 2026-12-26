@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { getDefaultApiBase } from '../engine/apiConfig';
+import { COUNTRIES, detectDefaultCountry, getCountryFlag } from '../engine/countries';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
 import {
   ACHIEVEMENTS_60,
@@ -31,7 +32,8 @@ export const ProfileScreen: React.FC<{
   onInvitePlayer: (userId: string, username: string) => Promise<boolean>;
   onShareProfile: () => Promise<string>;
   onOpenCustomize: () => void;
-  onGoogleCredential: (credential: string) => void;
+  onGoogleCredential?: (credential: string) => void;
+  onChangeCountry?: (country: string) => void;
   onAvatarUpdated?: (avatarUrl: string) => void;
   onLogout: () => void;
   onDeleteAccount: () => void;
@@ -52,7 +54,7 @@ export const ProfileScreen: React.FC<{
   onInvitePlayer,
   onShareProfile,
   onOpenCustomize,
-  onGoogleCredential,
+  onChangeCountry,
   onAvatarUpdated,
   onLogout,
   onDeleteAccount,
@@ -73,63 +75,37 @@ export const ProfileScreen: React.FC<{
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
   const [uidCopied, setUidCopied] = useState(false);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
-  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !sessionToken || authUser?.provider !== 'GOOGLE') {
-      setAvatarMsg('Sign in with Google to change your photo.');
+  const handleSelectAvatar = async (nextUrl: string) => {
+    setShowAvatarPicker(false);
+    if (!sessionToken || !authUser) {
+      onAvatarUpdated?.(nextUrl);
+      setAvatarMsg('Avatar updated ✓');
+      window.setTimeout(() => setAvatarMsg(''), 2000);
       return;
     }
     setAvatarBusy(true);
     setAvatarMsg('');
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('READ_FAIL'));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('IMG_FAIL'));
-          img.onload = () => {
-            const size = 128;
-            const canvas = document.createElement('canvas');
-            canvas.width = size;
-            canvas.height = size;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return reject(new Error('NO_CANVAS'));
-            const minSide = Math.min(img.width, img.height);
-            const sx = (img.width - minSide) / 2;
-            const sy = (img.height - minSide) / 2;
-            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-            let out = canvas.toDataURL('image/webp', 0.8);
-            if (!out.startsWith('data:image/webp')) {
-              out = canvas.toDataURL('image/jpeg', 0.78);
-            }
-            resolve(out);
-          };
-          img.src = String(reader.result);
-        };
-        reader.readAsDataURL(file);
-      });
       const res = await fetch(`${getDefaultApiBase()}/v1/me/avatar`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${sessionToken}`,
         },
-        body: JSON.stringify({ avatarUrl: dataUrl }),
+        body: JSON.stringify({ avatarUrl: nextUrl }),
       });
       if (!res.ok) throw new Error(`HTTP_${res.status}`);
-      onAvatarUpdated?.(dataUrl);
-      setAvatarMsg('Photo updated ✓');
+      onAvatarUpdated?.(nextUrl);
+      setAvatarMsg('Avatar updated ✓');
       window.setTimeout(() => setAvatarMsg(''), 2200);
     } catch {
-      setAvatarMsg('Could not upload photo. Try a smaller JPG/PNG/WebP.');
+      setAvatarMsg('Could not save avatar. Try another one.');
     } finally {
       setAvatarBusy(false);
     }
@@ -193,20 +169,13 @@ export const ProfileScreen: React.FC<{
                   )}
                 </div>
               </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                style={{ display: 'none' }}
-                onChange={(e) => void handleAvatarFile(e)}
-              />
               <button
                 type="button"
                 className="profile-avatar-edit"
-                aria-label="Change profile photo"
-                title={authUser?.provider === 'GOOGLE' ? 'Change profile photo' : 'Sign in with Google to change photo'}
+                aria-label="Choose avatar or upload photo"
+                title="Choose avatar or upload photo"
                 disabled={avatarBusy}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => setShowAvatarPicker(true)}
               >
                 ✎
               </button>
@@ -214,7 +183,9 @@ export const ProfileScreen: React.FC<{
 
             <div className="profile-hero-meta">
               <div className="profile-name-row">
-                <span className="profile-display-name">{playerName}</span>
+                <span className="profile-display-name">
+                  {authUser?.country ? `${getCountryFlag(authUser.country)} ` : ''}{playerName}
+                </span>
                 <span className="profile-rank-pill">
                   <img
                     src={getRankThumbUrl(rankInfo.current)}
@@ -223,7 +194,7 @@ export const ProfileScreen: React.FC<{
                   />
                   Lv. {progression.level} {rankInfo.current.name}
                 </span>
-                {authUser?.provider === 'GOOGLE' && (
+                {authUser && (
                   authUser.playerUid ? (
                     <button
                       type="button"
@@ -441,6 +412,31 @@ export const ProfileScreen: React.FC<{
             {/* Settings & Privacy */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px', borderTop: '1px solid rgba(18, 48, 58, 0.08)' }}>
               <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>⚙️ Settings &amp; Privacy</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>🌍 Country</span>
+                <select
+                  aria-label="Country"
+                  value={authUser?.country || detectDefaultCountry()}
+                  onChange={(e) => onChangeCountry?.(e.target.value)}
+                  style={{
+                    flex: '1 1 170px',
+                    maxWidth: '220px',
+                    padding: '7px 10px',
+                    borderRadius: '10px',
+                    border: '1.5px solid #D9C9A5',
+                    background: '#FFFDF7',
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    color: 'var(--ink-dark)',
+                  }}
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="profile-settings-grid">
                 <div className="profile-toggle-row">
                   <span>🔊 Sound</span>
@@ -511,7 +507,7 @@ export const ProfileScreen: React.FC<{
                 >
                   Privacy Policy (DPDP Notice)
                 </button>
-                {authUser?.provider === 'GOOGLE' && (
+                {authUser && (
                   <button
                     type="button"
                     onClick={() => void handleExportData()}
@@ -564,7 +560,7 @@ export const ProfileScreen: React.FC<{
                   <FriendsPanel
                     currentUserId={authUser?.id ?? null}
                     sessionToken={sessionToken}
-                    isGoogleSignedIn={authUser?.provider === 'GOOGLE'}
+                    isGoogleSignedIn={Boolean(authUser)}
                     onInvitePlayer={onInvitePlayer}
                   />
                 </div>
@@ -639,21 +635,18 @@ export const ProfileScreen: React.FC<{
 
             {/* Account Status & Sign Out / Delete */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: 'auto' }}>
-              {authUser?.provider === 'GOOGLE' ? (
+              {authUser ? (
                 <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0B7A54', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>✅</span> Google Account Connected (Online Ready)
+                  <span>✅</span> Player Profile Active (Online Ready)
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                    Connect Google to unlock Online Quick Match &amp; Private Rooms:
-                  </div>
-                  <GoogleSignInButton onCredential={onGoogleCredential} />
+                <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                  Tap <strong>Play Online</strong> on the Home screen to set up your name, avatar &amp; country!
                 </div>
               )}
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
-                {authUser?.provider === 'GOOGLE' && (
+                {authUser && (
                   <button
                     type="button"
                     className="btn-cream"
@@ -715,6 +708,13 @@ export const ProfileScreen: React.FC<{
           </div>
         </div>
       </div>
+      {showAvatarPicker && (
+        <AvatarPickerModal
+          currentAvatar={authUser?.avatarUrl ?? null}
+          onSelect={(url) => void handleSelectAvatar(url)}
+          onClose={() => setShowAvatarPicker(false)}
+        />
+      )}
       {showPrivacyModal && <PrivacyPolicyModal onClose={() => setShowPrivacyModal(false)} />}
     </div>
   );
