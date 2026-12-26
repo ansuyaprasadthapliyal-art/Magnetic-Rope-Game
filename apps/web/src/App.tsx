@@ -291,10 +291,14 @@ export const App: React.FC = () => {
     };
   }, [authUser?.id, authUser?.provider, authUser?.playerUid, authUser?.avatarUrl]);
 
-  // Sync local progression (level, xp, wins, gamesPlayed) to Worker/Postgres so Leaderboard & Search stay live.
+  // Sync local progression (level, xp, wins, gamesPlayed) ONLY when values actually changed.
   useEffect(() => {
     const token = remoteClientRef.current?.sessionToken;
     if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
+    const syncKey = `${authUser.id}:${progression.level}:${progression.xp}:${progression.gamesPlayed}:${progression.gamesWon}`;
+    try {
+      if (localStorage.getItem('mrg_last_prog_sync_v1') === syncKey) return;
+    } catch {}
     const timer = window.setTimeout(() => {
       void fetch(`${getDefaultApiBase()}/v1/progression/sync`, {
         method: 'POST',
@@ -303,7 +307,15 @@ export const App: React.FC = () => {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ state: progression }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (res.ok) {
+            try {
+              localStorage.setItem('mrg_last_prog_sync_v1', syncKey);
+            } catch {}
+          }
+        })
+        .catch(() => {});
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [
@@ -865,6 +877,7 @@ export const App: React.FC = () => {
     useRoomInvites({
       remoteClientRef,
       inMatchMode,
+      activeTab,
       authUser,
       ropeSize,
       surface,

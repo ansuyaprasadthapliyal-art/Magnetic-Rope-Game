@@ -16,11 +16,13 @@ interface LeaderboardEntry {
 }
 
 const LB_STORAGE_KEY = 'mrg_lb_cache_v1';
+const LB_FRESH_MS = 60_000; // Skip refetch when cached copy is under 60s old.
 
 interface CachedLb {
   top100: LeaderboardEntry[];
   myRank: LeaderboardEntry | null;
   totalPlayers: number;
+  savedAt?: number;
 }
 
 function readCachedLb(): CachedLb | null {
@@ -50,9 +52,13 @@ export const LeaderboardPanel: React.FC<{
   const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
+    const trimmed = query.trim();
+    // Save Worker quota: skip unforced refetch if cached Top 100 is fresh (< 60s).
+    if (!trimmed && retryTick === 0 && initial?.savedAt && Date.now() - initial.savedAt < LB_FRESH_MS) {
+      return;
+    }
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
-    const trimmed = query.trim();
     const timer = window.setTimeout(async () => {
       if (top100.length === 0) setLoading(true);
       setError(null);
@@ -79,7 +85,12 @@ export const LeaderboardPanel: React.FC<{
           try {
             localStorage.setItem(
               LB_STORAGE_KEY,
-              JSON.stringify({ top100: list, myRank: data.myRank ?? null, totalPlayers: total })
+              JSON.stringify({
+                top100: list,
+                myRank: data.myRank ?? null,
+                totalPlayers: total,
+                savedAt: Date.now(),
+              })
             );
           } catch {}
         }

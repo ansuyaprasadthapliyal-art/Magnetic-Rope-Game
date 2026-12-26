@@ -13,6 +13,7 @@ import type { AuthUserProfile, RemoteMatchClient } from '../engine/RemoteMatchCl
 export interface UseRoomInvitesOptions {
   remoteClientRef: MutableRefObject<RemoteMatchClient | null>;
   inMatchMode: 'NONE' | 'OFFLINE' | 'ONLINE';
+  activeTab: string;
   authUser: AuthUserProfile | null;
   ropeSize: RopeSize;
   surface: SurfaceTheme;
@@ -42,6 +43,7 @@ export interface UseRoomInvitesResult {
 export function useRoomInvites({
   remoteClientRef,
   inMatchMode,
+  activeTab,
   authUser,
   ropeSize,
   surface,
@@ -57,10 +59,17 @@ export function useRoomInvites({
 }: UseRoomInvitesOptions): UseRoomInvitesResult {
   const [pendingInvites, setPendingInvites] = useState<IncomingRoomInvite[]>([]);
 
-  // Poll incoming direct room invites every 12s while signed in on the hub (skipped when hidden).
+  // Poll incoming direct room invites every 60s ONLY while signed in on Home (paused when hidden or on other tabs).
+  // Cuts idle Worker requests by ~85-95% to preserve the free 100k/day quota.
   useEffect(() => {
     const client = remoteClientRef.current;
-    if (inMatchMode !== 'NONE' || !authUser || authUser.provider !== 'GOOGLE' || !client?.sessionToken) {
+    if (
+      inMatchMode !== 'NONE' ||
+      activeTab !== 'PLAY' ||
+      !authUser ||
+      authUser.provider !== 'GOOGLE' ||
+      !client?.sessionToken
+    ) {
       return;
     }
     const token = client.sessionToken;
@@ -71,7 +80,7 @@ export function useRoomInvites({
       if (!cancelled) setPendingInvites(list);
     };
     void pull();
-    const timer = window.setInterval(() => void pull(), 12_000);
+    const timer = window.setInterval(() => void pull(), 60_000);
     const onVis = () => {
       if (!document.hidden) void pull();
     };
@@ -81,7 +90,7 @@ export function useRoomInvites({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [remoteClientRef, inMatchMode, authUser]);
+  }, [remoteClientRef, inMatchMode, activeTab, authUser]);
 
   const handleInvitePlayer = useCallback(
     async (targetUserId: string, targetUsername: string) => {

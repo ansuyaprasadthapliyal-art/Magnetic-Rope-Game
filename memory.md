@@ -932,6 +932,15 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## Worker Request-Saving Optimizations (December 26, 2026)
+- **Invite Polling (`apps/web/src/hooks/useRoomInvites.ts`, `App.tsx`):** Slowed from `12s` → **`60s`** and restricted to `activeTab === 'PLAY'` + visible tab (cuts idle Worker requests by **~85–95%**).
+- **Progression Sync Dedupe (`apps/web/src/App.tsx`):** Skips `POST /v1/progression/sync` on reload when `(userId, level, xp, gamesPlayed, gamesWon)` matches `mrg_last_prog_sync_v1`.
+- **Leaderboard 60s Freshness (`apps/web/src/components/LeaderboardPanel.tsx`):** Skips background refetch when cached `mrg_lb_cache_v1` is `< 60s` old.
+- **Static Assets Note:** All images, videos, badges, emotes, JS, and CSS are served by Cloudflare Pages (unlimited `$0` forever — `0` Worker requests).
+- **Verification & Deploy:** `@mrg/web` typecheck, tests (`108/108`), build PASS. Deployed to `https://52a2d7a0.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:
