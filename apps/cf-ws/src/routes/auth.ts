@@ -418,6 +418,40 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     }
   });
 
+  // Rotate / regenerate Recovery Code — immediately invalidates the old code if ever leaked.
+  app.post('/v1/me/recovery-code/rotate', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims) return c.json({ error: 'AUTH_REQUIRED' }, 401);
+    if (!deps.sql) return c.json({ error: 'DATABASE_UNAVAILABLE' }, 503);
+
+    try {
+      await ensureFriendsAndUidSchema(deps.sql);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const code = generateRecoveryCode();
+        try {
+          const updated = (await deps.sql`
+            UPDATE users
+            SET recovery_code = ${code}
+            WHERE id = ${claims.sub}::uuid
+            RETURNING recovery_code
+          `) as Array<{ recovery_code: string | null }>;
+          if (updated[0]?.recovery_code) {
+            return c.json({ recoveryCode: updated[0].recovery_code, rotated: true });
+          }
+          return c.json({ error: 'ACCOUNT_NOT_FOUND' }, 404);
+        } catch {
+          // Collision — retry
+        }
+      }
+      return c.json({ error: 'CODE_GEN_FAILED' }, 503);
+    } catch {
+      return c.json({ error: 'RECOVERY_UNAVAILABLE' }, 503);
+    }
+  });
+
   // Restore an existing account on any device using its MRG-XXXX-XXXX Recovery Code
   app.post('/v1/auth/recover', async (c) => {
     const deps = getRuntimeDeps(c.env, c.req.url);

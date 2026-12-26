@@ -113,6 +113,22 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
       });
     }
 
+    // Extra-strict limit on recovery code guessing: 5 attempts per 15 minutes per IP.
+    if (path === '/v1/auth/recover') {
+      const recBucket = Math.floor(Date.now() / (15 * 60 * 1000));
+      const recKey = `ratelimit:recover:${ip}:${recBucket}`;
+      const rawRecCount = await deps.store.get(recKey).catch(() => null);
+      const recCount = rawRecCount ? Number(rawRecCount) + 1 : 1;
+      await deps.store.set(recKey, String(recCount), 15 * 60 + 5).catch(() => {});
+      if (recCount > 5) {
+        c.header('Retry-After', String(15 * 60));
+        return c.json(
+          { error: 'TOO_MANY_ATTEMPTS', message: 'Too many recovery attempts. Try again in 15 minutes.' },
+          429
+        );
+      }
+    }
+
     if (!path.endsWith('/state') && !path.endsWith('/status')) {
       const bucket = Math.floor(Date.now() / (RATE_WINDOW_SEC * 1000));
       const rlKey = rateLimitKey(ip, bucket);

@@ -86,9 +86,9 @@ export const ProfileScreen: React.FC<{
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [recoveryCopied, setRecoveryCopied] = useState(false);
 
-  const handleLoadRecoveryCode = async () => {
+  const handleLoadRecoveryCode = async (rotate = false) => {
     if (!sessionToken || recoveryBusy) return;
-    if (recoveryCode) {
+    if (recoveryCode && !rotate) {
       void navigator.clipboard?.writeText(recoveryCode).catch(() => {});
       setRecoveryCopied(true);
       window.setTimeout(() => setRecoveryCopied(false), 1800);
@@ -96,7 +96,11 @@ export const ProfileScreen: React.FC<{
     }
     setRecoveryBusy(true);
     try {
-      const res = await fetch(`${getDefaultApiBase()}/v1/me/recovery-code`, {
+      const url = rotate
+        ? `${getDefaultApiBase()}/v1/me/recovery-code/rotate`
+        : `${getDefaultApiBase()}/v1/me/recovery-code`;
+      const res = await fetch(url, {
+        method: rotate ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
       if (!res.ok) return;
@@ -544,7 +548,7 @@ export const ProfileScreen: React.FC<{
                 {authUser && (
                   <button
                     type="button"
-                    onClick={() => void handleLoadRecoveryCode()}
+                    onClick={() => void handleLoadRecoveryCode(false)}
                     style={{ color: '#0B7A54', fontWeight: 800, background: 'transparent', textDecoration: 'underline', padding: 0, cursor: 'pointer' }}
                   >
                     {recoveryBusy
@@ -554,6 +558,16 @@ export const ProfileScreen: React.FC<{
                           ? `${recoveryCode} (Copied ✓)`
                           : `Backup Code: ${recoveryCode}`
                         : 'Get Backup Recovery Code'}
+                  </button>
+                )}
+                {authUser && recoveryCode && (
+                  <button
+                    type="button"
+                    disabled={recoveryBusy}
+                    onClick={() => void handleLoadRecoveryCode(true)}
+                    style={{ color: '#B45309', fontWeight: 700, background: 'transparent', textDecoration: 'underline', padding: 0, cursor: 'pointer' }}
+                  >
+                    Regenerate Code
                   </button>
                 )}
                 {authUser && (
@@ -566,6 +580,11 @@ export const ProfileScreen: React.FC<{
                   </button>
                 )}
               </div>
+              {authUser && recoveryCode && (
+                <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#92400E', lineHeight: 1.35 }}>
+                  Keep this code private — anyone with this code can restore your account. Tap <strong>Regenerate Code</strong> if it is ever shared by mistake.
+                </div>
+              )}
             </div>
           </div>
 
