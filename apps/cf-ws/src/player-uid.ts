@@ -27,6 +27,67 @@ export function generateRecoveryCode(): string {
   return `MRG-${seg(0)}-${seg(4)}`;
 }
 
+/**
+ * Computes a kid-friendly skill Rating for display.
+ * Uses persisted Elo rating from player_ratings when present; otherwise derives
+ * an accurate baseline from total wins/losses (1000 + 16*W - 8*L, floor 100).
+ */
+export function computeDisplayRating(
+  sqlMmr: number,
+  sqlWins: number,
+  sqlLosses: number,
+  mergedWins: number,
+  mergedLosses: number
+): number {
+  const hasRealRow = sqlMmr !== 1000 || sqlWins > 0 || sqlLosses > 0;
+  if (hasRealRow) return Math.max(100, Math.round(sqlMmr));
+  if (mergedWins > 0 || mergedLosses > 0) {
+    return Math.max(100, 1000 + mergedWins * 16 - mergedLosses * 8);
+  }
+  return 1000;
+}
+
+/** Updates both players' Elo rating (K=32, floor=100) after an online 1v1 match finish. */
+export async function updateRatingsAfterMatch(
+  sql: NeonSqlClient,
+  winnerId: string,
+  loserId: string
+): Promise<void> {
+  if (!winnerId || !loserId || winnerId === loserId) return;
+  try {
+    const rows = (await sql`
+      SELECT user_id::text AS id, mmr, wins, losses
+      FROM player_ratings
+      WHERE pool_key = 'RANKED_1V1'
+        AND user_id IN (${winnerId}::uuid, ${loserId}::uuid)
+    `) as Array<{ id: string; mmr: number; wins: number; losses: number }>;
+    const wRow = rows.find((r) => r.id === winnerId);
+    const lRow = rows.find((r) => r.id === loserId);
+    const wMmr = Number(wRow?.mmr) || 1000;
+    const lMmr = Number(lRow?.mmr) || 1000;
+    const expectedW = 1 / (1 + Math.pow(10, (lMmr - wMmr) / 400));
+    const delta = Math.max(8, Math.round(32 * (1 - expectedW)));
+    const nextWMmr = Math.max(100, wMmr + delta);
+    const nextLMmr = Math.max(100, lMmr - Math.round(delta * 0.75));
+    await Promise.all([
+      sql`
+        INSERT INTO player_ratings (user_id, pool_key, mmr, wins, losses)
+        VALUES (${winnerId}::uuid, 'RANKED_1V1', ${nextWMmr}, ${(Number(wRow?.wins) || 0) + 1}, ${Number(wRow?.losses) || 0})
+        ON CONFLICT (user_id, pool_key) DO UPDATE
+          SET mmr = ${nextWMmr}, wins = player_ratings.wins + 1
+      `,
+      sql`
+        INSERT INTO player_ratings (user_id, pool_key, mmr, wins, losses)
+        VALUES (${loserId}::uuid, 'RANKED_1V1', ${nextLMmr}, ${Number(lRow?.wins) || 0}, ${(Number(lRow?.losses) || 0) + 1})
+        ON CONFLICT (user_id, pool_key) DO UPDATE
+          SET mmr = ${nextLMmr}, losses = player_ratings.losses + 1
+      `,
+    ]);
+  } catch {
+    // Non-fatal; never block match completion.
+  }
+}
+
 /** Deterministic canonical ordering so (A,B) and (B,A) always share one row. */
 export function canonicalPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];

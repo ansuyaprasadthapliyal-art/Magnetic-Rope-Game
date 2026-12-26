@@ -1,7 +1,12 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { canonicalPair, ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
+import {
+  canonicalPair,
+  computeDisplayRating,
+  ensureFriendsAndUidSchema,
+  parseProgressionStats,
+} from '../player-uid.js';
 
 export const MAX_FRIENDS = 40;
 export const MAX_OUTGOING_PENDING = 20;
@@ -97,6 +102,11 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
         const prog = row.prog_state
           ? parseProgressionStats(row.prog_state)
           : { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
+        const sqlWins = Number(row.wins) || 0;
+        const sqlLosses = Number(row.losses) || 0;
+        const sqlMmr = Number(row.mmr) || 1000;
+        const wins = Math.max(sqlWins, prog.gamesWon);
+        const losses = Math.max(sqlLosses, Math.max(0, prog.gamesPlayed - prog.gamesWon));
         const entry: FriendEntry = {
           id: row.id,
           playerUid: row.player_uid ? String(row.player_uid) : null,
@@ -105,9 +115,9 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
           avatarUrl: row.avatar_url || null,
           level: prog.level,
           xp: prog.xp,
-          mmr: Number(row.mmr) || 1000,
-          wins: Math.max(Number(row.wins) || 0, prog.gamesWon),
-          losses: Math.max(Number(row.losses) || 0, Math.max(0, prog.gamesPlayed - prog.gamesWon)),
+          mmr: computeDisplayRating(sqlMmr, sqlWins, sqlLosses, wins, losses),
+          wins,
+          losses,
           requestedBy: row.requested_by,
         };
         if (row.status === 'ACCEPTED') friends.push(entry);

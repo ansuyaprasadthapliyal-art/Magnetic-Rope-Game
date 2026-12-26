@@ -1,7 +1,11 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
+import {
+  computeDisplayRating,
+  ensureFriendsAndUidSchema,
+  parseProgressionStats,
+} from '../player-uid.js';
 
 export type FriendshipStatus = 'NONE' | 'PENDING_IN' | 'PENDING_OUT' | 'ACCEPTED' | 'BLOCKED';
 
@@ -44,7 +48,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const norm = cleaned.toLowerCase();
     const isNumericUid = /^\d{4,8}$/.test(cleaned);
-    const cacheKey = `search:players:v11:${norm}:${limit}`;
+    const cacheKey = `search:players:v12:${norm}:${limit}`;
 
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;
@@ -212,6 +216,12 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               }
             }
 
+            const sqlWins = Number(row.wins) || 0;
+            const sqlLosses = Number(row.losses) || 0;
+            const sqlMmr = Number(row.mmr) || 1000;
+            const wins = Math.max(sqlWins, gamesWon);
+            const losses = Math.max(sqlLosses, Math.max(0, gamesPlayed - gamesWon));
+
             return {
               id,
               playerUid: row.player_uid ? String(row.player_uid) : null,
@@ -220,9 +230,9 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               avatarUrl,
               level,
               xp,
-              mmr: Number(row.mmr) || 1000,
-              wins: Math.max(Number(row.wins) || 0, gamesWon),
-              losses: Math.max(Number(row.losses) || 0, Math.max(0, gamesPlayed - gamesWon)),
+              mmr: computeDisplayRating(sqlMmr, sqlWins, sqlLosses, wins, losses),
+              wins,
+              losses,
             };
           })
         );

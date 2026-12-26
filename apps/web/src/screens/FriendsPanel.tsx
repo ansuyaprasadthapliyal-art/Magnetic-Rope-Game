@@ -228,7 +228,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
               style={{ width: '16px', height: '16px', objectFit: 'contain', flexShrink: 0 }}
             />
             <span>
-              Lv.{p.level} ({p.xp}/{xpMax} XP) &bull; {p.wins}W/{p.losses}L &bull; {p.mmr}
+              Lv.{p.level} ({p.xp}/{xpMax} XP) &bull; {p.wins}W/{p.losses}L &bull; Rating {p.mmr}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>{actions}</div>

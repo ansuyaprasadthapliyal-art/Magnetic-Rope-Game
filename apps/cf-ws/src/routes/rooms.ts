@@ -27,6 +27,7 @@ import {
 } from '@mrg/shared';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { readPlayerLevel } from '../progression-store.js';
+import { updateRatingsAfterMatch } from '../player-uid.js';
 import { getLiveDoState, invalidateDoRoom, setMatchStartAlarm } from '../start-alarm.js';
 import { signJwt, verifyJwt, type AuthTokenClaims, type RoomTokenClaims } from '../jwt.js';
 import {
@@ -953,6 +954,12 @@ export function registerWorkerRoomRoutes(app: Hono<{ Bindings: Env }>): void {
         room.rejoinDeadlines = {};
         matchOver = { winnerId: activePlayer.id, reason: 'EMPTY_HAND' };
         await deps.store.set(roomOverKey(claims.roomId), JSON.stringify(matchOver), 7200);
+        if (deps.sql && room.players.length === 2) {
+          const loser = room.players.find((p) => p.id !== activePlayer.id);
+          if (loser) {
+            void updateRatingsAfterMatch(deps.sql, activePlayer.id, loser.id);
+          }
+        }
       } else {
         room.currentTurn += 1;
         const nextPlayer = room.players[(activeIdx + 1) % room.players.length];

@@ -17,7 +17,7 @@ interface LeaderboardEntry {
   losses: number;
 }
 
-const LB_STORAGE_KEY = 'mrg_lb_cache_v2';
+const LB_STORAGE_KEY = 'mrg_lb_cache_v3';
 const LB_FRESH_MS = 60_000; // Skip refetch when cached copy is under 60s old.
 
 interface CachedLb {
@@ -253,7 +253,7 @@ export const LeaderboardPanel: React.FC<{
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
                       <img src={getRankThumbUrl(getCurrentRank(p.level))} alt="" style={{ width: '16px', height: '16px', objectFit: 'contain' }} />
-                      <span>{p.wins}W / {p.losses}L &bull; MMR {p.mmr}</span>
+                      <span>{p.wins}W / {p.losses}L &bull; Rating {p.mmr}</span>
                     </div>
                   </div>
                 </div>

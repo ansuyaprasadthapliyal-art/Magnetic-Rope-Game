@@ -1,7 +1,11 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
+import {
+  computeDisplayRating,
+  ensureFriendsAndUidSchema,
+  parseProgressionStats,
+} from '../player-uid.js';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -17,7 +21,7 @@ export interface LeaderboardEntry {
   losses: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v5';
+const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v6';
 const LEADERBOARD_REDIS_TTL_SEC = 300; // 5 minutes
 const LEADERBOARD_MEM_TTL_MS = 30_000; // 30 seconds in-isolate RAM cache
 
@@ -76,6 +80,12 @@ async function hydrateRow(
     }
   }
 
+  const sqlWins = Number(row.wins) || 0;
+  const sqlLosses = Number(row.losses) || 0;
+  const sqlMmr = Number(row.mmr) || 1000;
+  const wins = Math.max(sqlWins, gamesWon);
+  const losses = Math.max(sqlLosses, Math.max(0, gamesPlayed - gamesWon));
+
   return {
     rank,
     id: row.id,
@@ -85,9 +95,9 @@ async function hydrateRow(
     avatarUrl,
     level,
     xp,
-    mmr: Number(row.mmr) || 1000,
-    wins: Math.max(Number(row.wins) || 0, gamesWon),
-    losses: Math.max(Number(row.losses) || 0, Math.max(0, gamesPlayed - gamesWon)),
+    mmr: computeDisplayRating(sqlMmr, sqlWins, sqlLosses, wins, losses),
+    wins,
+    losses,
   };
 }
 
