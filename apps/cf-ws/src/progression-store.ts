@@ -125,12 +125,35 @@ export async function writeProgression(
   const sqlWrite = deps.sql
     ? (async () => {
         await ensureProgressionTable(deps.sql!);
-        await deps.sql!`
-          INSERT INTO player_progression (user_id, state, updated_at)
-          VALUES (${userId}, ${JSON.stringify(payload)}, NOW())
-          ON CONFLICT (user_id) DO UPDATE
-            SET state = EXCLUDED.state, updated_at = NOW()
-        `;
+        try {
+          await deps.sql!`
+            INSERT INTO player_progression (user_id, state, level, xp, games_played, games_won, updated_at)
+            VALUES (
+              ${userId},
+              ${JSON.stringify(payload)},
+              ${payload.level},
+              ${payload.xp},
+              ${payload.gamesPlayed},
+              ${payload.gamesWon},
+              NOW()
+            )
+            ON CONFLICT (user_id) DO UPDATE
+              SET state = EXCLUDED.state,
+                  level = EXCLUDED.level,
+                  xp = EXCLUDED.xp,
+                  games_played = EXCLUDED.games_played,
+                  games_won = EXCLUDED.games_won,
+                  updated_at = NOW()
+          `;
+        } catch {
+          // Backwards-compatible fallback before indexed columns are added.
+          await deps.sql!`
+            INSERT INTO player_progression (user_id, state, updated_at)
+            VALUES (${userId}, ${JSON.stringify(payload)}, NOW())
+            ON CONFLICT (user_id) DO UPDATE
+              SET state = EXCLUDED.state, updated_at = NOW()
+          `;
+        }
       })()
     : Promise.resolve();
 

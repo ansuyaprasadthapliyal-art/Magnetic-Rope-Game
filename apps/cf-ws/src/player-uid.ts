@@ -138,9 +138,37 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
           CREATE TABLE IF NOT EXISTS player_progression (
             user_id TEXT PRIMARY KEY,
             state TEXT NOT NULL,
+            level INT NOT NULL DEFAULT 1,
+            xp INT NOT NULL DEFAULT 0,
+            games_played INT NOT NULL DEFAULT 0,
+            games_won INT NOT NULL DEFAULT 0,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           )
         `;
+        await sql`ALTER TABLE player_progression ADD COLUMN IF NOT EXISTS level INT NOT NULL DEFAULT 1`;
+        await sql`ALTER TABLE player_progression ADD COLUMN IF NOT EXISTS xp INT NOT NULL DEFAULT 0`;
+        await sql`ALTER TABLE player_progression ADD COLUMN IF NOT EXISTS games_played INT NOT NULL DEFAULT 0`;
+        await sql`ALTER TABLE player_progression ADD COLUMN IF NOT EXISTS games_won INT NOT NULL DEFAULT 0`;
+        await sql`
+          CREATE INDEX IF NOT EXISTS idx_prog_leaderboard
+            ON player_progression (level DESC, xp DESC, user_id ASC)
+        `;
+        // Backfill indexed columns for any existing progression rows still at default level/xp.
+        const unindexed = (await sql`
+          SELECT user_id, state FROM player_progression
+          WHERE level = 1 AND xp = 0 AND games_played = 0
+          LIMIT 200
+        `) as Array<{ user_id: string; state: string }>;
+        for (const r of unindexed) {
+          const st = parseProgressionStats(r.state);
+          if (st.level > 1 || st.xp > 0 || st.gamesPlayed > 0 || st.gamesWon > 0) {
+            await sql`
+              UPDATE player_progression
+              SET level = ${st.level}, xp = ${st.xp}, games_played = ${st.gamesPlayed}, games_won = ${st.gamesWon}
+              WHERE user_id = ${r.user_id}
+            `;
+          }
+        }
       } catch (e) {
         console.error('player_progression create skipped:', e);
       }

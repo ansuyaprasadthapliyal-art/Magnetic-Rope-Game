@@ -75,6 +75,7 @@ export function registerWorkerProgressionRoutes(app: Hono<{ Bindings: Env }>): v
     // Clear leaderboard cache so updated level/XP appears immediately.
     invalidateLeaderboardMemCache();
     await Promise.allSettled([
+      deps.store.del('leaderboard:top100:v4'),
       deps.store.del('leaderboard:top100:v3'),
       deps.store.del('leaderboard:top100:v2'),
       deps.store.del('leaderboard:top100:v1'),

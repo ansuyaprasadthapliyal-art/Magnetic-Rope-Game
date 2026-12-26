@@ -16,14 +16,76 @@ export interface LeaderboardEntry {
   losses: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v3';
+const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v4';
 const LEADERBOARD_REDIS_TTL_SEC = 300; // 5 minutes
 const LEADERBOARD_MEM_TTL_MS = 30_000; // 30 seconds in-isolate RAM cache
 
-let memCache: { data: LeaderboardEntry[]; expiresAt: number } | null = null;
+let memCache: { top100: LeaderboardEntry[]; totalPlayers: number; expiresAt: number } | null = null;
 
 export function invalidateLeaderboardMemCache(): void {
   memCache = null;
+}
+
+type RawLbRow = {
+  id: string;
+  player_uid: string | null;
+  username: string;
+  avatar_url: string | null;
+  level: number | string | null;
+  xp: number | string | null;
+  games_played: number | string | null;
+  games_won: number | string | null;
+  prog_state?: string | null;
+  mmr: number | string;
+  wins: number | string;
+  losses: number | string;
+};
+
+async function hydrateRow(
+  deps: ReturnType<typeof getRuntimeDeps>,
+  row: RawLbRow,
+  rank: number
+): Promise<LeaderboardEntry> {
+  let level = Number(row.level) || 1;
+  let xp = Number(row.xp) || 0;
+  let gamesPlayed = Number(row.games_played) || 0;
+  let gamesWon = Number(row.games_won) || 0;
+
+  if (row.prog_state && level === 1 && xp === 0 && gamesPlayed === 0) {
+    const parsed = parseProgressionStats(row.prog_state);
+    level = parsed.level;
+    xp = parsed.xp;
+    gamesPlayed = parsed.gamesPlayed;
+    gamesWon = parsed.gamesWon;
+  }
+
+  let avatarUrl = typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null;
+  if (!avatarUrl) {
+    try {
+      const profileRaw = await deps.store.get(`user:profile:${row.id}`);
+      if (profileRaw) {
+        const cachedProf = JSON.parse(profileRaw) as { avatarUrl?: string | null };
+        if (typeof cachedProf.avatarUrl === 'string' && cachedProf.avatarUrl) {
+          avatarUrl = cachedProf.avatarUrl;
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  return {
+    rank,
+    id: row.id,
+    playerUid: row.player_uid ? String(row.player_uid) : null,
+    username: String(row.username),
+    avatarUrl,
+    level,
+    xp,
+    mmr: Number(row.mmr) || 1000,
+    wins: Math.max(Number(row.wins) || 0, gamesWon),
+    losses: Math.max(Number(row.losses) || 0, Math.max(0, gamesPlayed - gamesWon)),
+  };
 }
 
 export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -35,22 +97,79 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
     const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
     const callerId = claims && claims.provider === 'GOOGLE' ? claims.sub : null;
 
-    let rankedAll: LeaderboardEntry[] | null = null;
+    // Search path: direct indexed SQL lookup across ALL players (no 2,000-row ceiling)
+    if (rawQ.length >= 2) {
+      if (!deps.sql) return c.json({ top100: [], myRank: null, totalPlayers: 0, cached: false, offline: true });
+      try {
+        const likeQ = `%${rawQ}%`;
+        const rows = (await deps.sql`
+          SELECT
+            u.id::text AS id,
+            u.player_uid::text AS player_uid,
+            u.username,
+            u.avatar_url,
+            COALESCE(p.level, 1) AS level,
+            COALESCE(p.xp, 0) AS xp,
+            COALESCE(p.games_played, 0) AS games_played,
+            COALESCE(p.games_won, 0) AS games_won,
+            p.state AS prog_state,
+            COALESCE(r.mmr, 1000) AS mmr,
+            COALESCE(r.wins, 0) AS wins,
+            COALESCE(r.losses, 0) AS losses
+          FROM users u
+          LEFT JOIN player_ratings r ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
+          LEFT JOIN player_progression p ON p.user_id = u.id::text
+          WHERE LOWER(u.username) LIKE ${likeQ}
+             OR u.player_uid::text LIKE ${likeQ}
+          ORDER BY COALESCE(p.level, 1) DESC, COALESCE(p.xp, 0) DESC, COALESCE(r.mmr, 1000) DESC, u.id ASC
+          LIMIT 50
+        `) as RawLbRow[];
+
+        const results = await Promise.all(
+          rows.map(async (row) => {
+            const entry = await hydrateRow(deps, row, 0);
+            // Compute exact global rank for each matched player so even #7,84,219 shows correctly.
+            try {
+              const rankRes = (await deps.sql!`
+                SELECT 1 + COUNT(*)::int AS my_rank
+                FROM player_progression
+                WHERE level > ${entry.level}
+                   OR (level = ${entry.level} AND xp > ${entry.xp})
+                   OR (level = ${entry.level} AND xp = ${entry.xp} AND user_id < ${entry.id})
+              `) as Array<{ my_rank: number | string }>;
+              entry.rank = Number(rankRes[0]?.my_rank ?? 1);
+            } catch {
+              entry.rank = 1;
+            }
+            return entry;
+          })
+        );
+        return c.json({ top100: results, myRank: null, totalPlayers: memCache?.totalPlayers ?? results.length, cached: false });
+      } catch {
+        return c.json({ error: 'LEADERBOARD_UNAVAILABLE', top100: [], myRank: null, totalPlayers: 0 }, 503);
+      }
+    }
+
+    let top100: LeaderboardEntry[] | null = null;
+    let totalPlayers = 0;
     let cacheSource: 'mem' | 'redis' | 'sql' = 'sql';
 
-    // 1. Ultra-fast in-isolate RAM cache (~0ms)
+    // 1. In-Worker RAM cache (~0ms)
     if (memCache && memCache.expiresAt > Date.now()) {
-      rankedAll = memCache.data;
+      top100 = memCache.top100;
+      totalPlayers = memCache.totalPlayers;
       cacheSource = 'mem';
     }
 
     // 2. Shared Upstash Redis cache (5-min TTL)
-    if (!rankedAll) {
+    if (!top100) {
       try {
         const cachedRaw = await deps.store.get(LEADERBOARD_CACHE_KEY);
         if (cachedRaw) {
-          rankedAll = JSON.parse(cachedRaw) as LeaderboardEntry[];
-          memCache = { data: rankedAll, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
+          const parsed = JSON.parse(cachedRaw) as { top100: LeaderboardEntry[]; totalPlayers: number };
+          top100 = parsed.top100;
+          totalPlayers = parsed.totalPlayers;
+          memCache = { top100, totalPlayers, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
           cacheSource = 'redis';
         }
       } catch {
@@ -58,95 +177,57 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
       }
     }
 
-    // 3. Single SQL query (skips DDL migration on hot path; runs it only on missing-column error)
-    if (!rankedAll) {
+    // 3. True SQL LIMIT 100 using composite index idx_prog_leaderboard (O(1) RAM at 8L+ players!)
+    if (!top100) {
       if (!deps.sql) {
         return c.json({ top100: [], myRank: null, totalPlayers: 0, cached: false, offline: true });
       }
       try {
-        const runQuery = async () =>
-          (await deps.sql!`
-            SELECT
-              u.id::text AS id,
-              u.player_uid::text AS player_uid,
-              u.username,
-              u.avatar_url,
-              p.state AS prog_state,
-              COALESCE(r.mmr, 1000) AS mmr,
-              COALESCE(r.wins, 0) AS wins,
-              COALESCE(r.losses, 0) AS losses
-            FROM users u
-            LEFT JOIN player_ratings r
-              ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
-            LEFT JOIN player_progression p
-              ON p.user_id = u.id::text
-            LIMIT 2000
-          `) as Array<{
-            id: string;
-            player_uid: string | null;
-            username: string;
-            avatar_url: string | null;
-            prog_state: string | null;
-            mmr: number | string;
-            wins: number | string;
-            losses: number | string;
-          }>;
+        const runTop = async () =>
+          Promise.all([
+            deps.sql!`
+              SELECT
+                u.id::text AS id,
+                u.player_uid::text AS player_uid,
+                u.username,
+                u.avatar_url,
+                COALESCE(p.level, 1) AS level,
+                COALESCE(p.xp, 0) AS xp,
+                COALESCE(p.games_played, 0) AS games_played,
+                COALESCE(p.games_won, 0) AS games_won,
+                p.state AS prog_state,
+                COALESCE(r.mmr, 1000) AS mmr,
+                COALESCE(r.wins, 0) AS wins,
+                COALESCE(r.losses, 0) AS losses
+              FROM users u
+              LEFT JOIN player_ratings r ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
+              LEFT JOIN player_progression p ON p.user_id = u.id::text
+              ORDER BY COALESCE(p.level, 1) DESC, COALESCE(p.xp, 0) DESC, COALESCE(r.mmr, 1000) DESC, u.id ASC
+              LIMIT 100
+            `,
+            deps.sql!`SELECT COUNT(*)::int AS cnt FROM users`,
+          ]);
 
-        let rows;
+        let topRes: unknown;
+        let countRes: unknown;
         try {
-          rows = await runQuery();
+          [topRes, countRes] = await runTop();
         } catch {
           await ensureFriendsAndUidSchema(deps.sql);
-          rows = await runQuery();
+          [topRes, countRes] = await runTop();
         }
 
-        const parsed = await Promise.all(
-          rows.map(async (row) => {
-            const prog = row.prog_state
-              ? parseProgressionStats(row.prog_state)
-              : { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
-            const wins = Math.max(Number(row.wins) || 0, prog.gamesWon);
-            const losses = Math.max(Number(row.losses) || 0, Math.max(0, prog.gamesPlayed - prog.gamesWon));
-            let avatarUrl = typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null;
-            if (!avatarUrl) {
-              try {
-                const profileRaw = await deps.store.get(`user:profile:${row.id}`);
-                if (profileRaw) {
-                  const cachedProf = JSON.parse(profileRaw) as { avatarUrl?: string | null };
-                  if (typeof cachedProf.avatarUrl === 'string' && cachedProf.avatarUrl) {
-                    avatarUrl = cachedProf.avatarUrl;
-                  }
-                }
-              } catch {
-                // Non-fatal
-              }
-            }
-            return {
-              id: row.id,
-              playerUid: row.player_uid ? String(row.player_uid) : null,
-              username: String(row.username),
-              avatarUrl,
-              level: prog.level,
-              xp: prog.xp,
-              mmr: Number(row.mmr) || 1000,
-              wins,
-              losses,
-            };
-          })
-        );
+        const rows = topRes as RawLbRow[];
+        totalPlayers = Number((countRes as Array<{ cnt: number | string }>)[0]?.cnt ?? rows.length);
+        top100 = await Promise.all(rows.map((row, idx) => hydrateRow(deps, row, idx + 1)));
 
-        parsed.sort((a, b) => {
-          if (b.level !== a.level) return b.level - a.level;
-          if (b.xp !== a.xp) return b.xp - a.xp;
-          if (b.mmr !== a.mmr) return b.mmr - a.mmr;
-          return a.username.localeCompare(b.username);
-        });
-
-        rankedAll = parsed.map((p, idx) => ({ ...p, rank: idx + 1 }));
-        memCache = { data: rankedAll, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
-
+        memCache = { top100, totalPlayers, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
         try {
-          await deps.store.set(LEADERBOARD_CACHE_KEY, JSON.stringify(rankedAll), LEADERBOARD_REDIS_TTL_SEC);
+          await deps.store.set(
+            LEADERBOARD_CACHE_KEY,
+            JSON.stringify({ top100, totalPlayers }),
+            LEADERBOARD_REDIS_TTL_SEC
+          );
         } catch {
           // Non-fatal
         }
@@ -155,24 +236,47 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
       }
     }
 
-    const totalPlayers = rankedAll.length;
-    const myRank = callerId ? rankedAll.find((p) => p.id === callerId) ?? null : null;
-
-    let top100 = rankedAll.slice(0, 100);
-    if (rawQ.length >= 2) {
-      top100 = rankedAll
-        .filter(
-          (p) =>
-            p.username.toLowerCase().includes(rawQ) ||
-            (p.playerUid && p.playerUid.includes(rawQ))
-        )
-        .slice(0, 100);
+    // Exact global rank for signed-in caller — works even if ranked #7,84,219!
+    let myRank: LeaderboardEntry | null = callerId ? top100.find((p) => p.id === callerId) ?? null : null;
+    if (callerId && !myRank && deps.sql) {
+      try {
+        const myRows = (await deps.sql`
+          SELECT
+            u.id::text AS id,
+            u.player_uid::text AS player_uid,
+            u.username,
+            u.avatar_url,
+            COALESCE(p.level, 1) AS level,
+            COALESCE(p.xp, 0) AS xp,
+            COALESCE(p.games_played, 0) AS games_played,
+            COALESCE(p.games_won, 0) AS games_won,
+            p.state AS prog_state,
+            COALESCE(r.mmr, 1000) AS mmr,
+            COALESCE(r.wins, 0) AS wins,
+            COALESCE(r.losses, 0) AS losses
+          FROM users u
+          LEFT JOIN player_ratings r ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
+          LEFT JOIN player_progression p ON p.user_id = u.id::text
+          WHERE u.id = ${callerId}::uuid
+        `) as RawLbRow[];
+        if (myRows.length > 0) {
+          const entry = await hydrateRow(deps, myRows[0], 0);
+          const rankRes = (await deps.sql`
+            SELECT 1 + COUNT(*)::int AS my_rank
+            FROM player_progression
+            WHERE level > ${entry.level}
+               OR (level = ${entry.level} AND xp > ${entry.xp})
+               OR (level = ${entry.level} AND xp = ${entry.xp} AND user_id < ${entry.id})
+          `) as Array<{ my_rank: number | string }>;
+          entry.rank = Number(rankRes[0]?.my_rank ?? totalPlayers);
+          myRank = entry;
+        }
+      } catch {
+        // Non-fatal
+      }
     }
 
-    if (!rawQ) {
-      c.header('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
-    }
-
+    c.header('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
     return c.json({
       top100,
       myRank,
