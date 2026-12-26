@@ -236,34 +236,49 @@ export const App: React.FC = () => {
     if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
     if (authUser.playerUid && authUser.avatarUrl) return;
     let cancelled = false;
-    void fetch(`${getDefaultApiBase()}/v1/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    })
-      .then((res) => {
-        if (res.status === 401 && !cancelled) {
-          setStatusBanner('Session expired — please sign in again to load your UID & leaderboard.');
-          return null;
-        }
-        return res.ok ? res.json() : null;
+    let retryTimer: number | null = null;
+    const loadMe = (attempt: number) => {
+      void fetch(`${getDefaultApiBase()}/v1/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
       })
-      .then((data: { user?: AuthUserProfile } | null) => {
-        if (cancelled || !data?.user) return;
-        setAuthUser((prev) => {
-          const next = prev ? { ...prev, ...data.user } : data.user!;
-          try {
-            const raw = localStorage.getItem('mrg_auth_session');
-            if (raw) {
-              const parsed = JSON.parse(raw) as { token?: string; user?: AuthUserProfile };
-              localStorage.setItem('mrg_auth_session', JSON.stringify({ ...parsed, user: next }));
+        .then((res) => {
+          if (res.status === 401 && !cancelled) {
+            setStatusBanner('Session expired — please sign in again to load your UID & leaderboard.');
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then((data: { user?: AuthUserProfile } | null) => {
+          if (cancelled) return;
+          if (!data?.user) {
+            if (attempt < 2) {
+              retryTimer = window.setTimeout(() => loadMe(attempt + 1), 2500);
             }
-          } catch {}
-          return next;
+            return;
+          }
+          setAuthUser((prev) => {
+            const next = prev ? { ...prev, ...data.user } : data.user!;
+            try {
+              const raw = localStorage.getItem('mrg_auth_session');
+              if (raw) {
+                const parsed = JSON.parse(raw) as { token?: string; user?: AuthUserProfile };
+                localStorage.setItem('mrg_auth_session', JSON.stringify({ ...parsed, user: next }));
+              }
+            } catch {}
+            return next;
+          });
+        })
+        .catch(() => {
+          if (!cancelled && attempt < 2) {
+            retryTimer = window.setTimeout(() => loadMe(attempt + 1), 2500);
+          }
         });
-      })
-      .catch(() => {});
+    };
+    loadMe(0);
     return () => {
       cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, [authUser?.id, authUser?.provider, authUser?.playerUid, authUser?.avatarUrl]);
 

@@ -157,11 +157,10 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
         key={p.id}
         style={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          padding: '7px 10px',
-          borderRadius: '10px',
+          flexDirection: 'column',
+          gap: '6px',
+          padding: '9px 10px',
+          borderRadius: '12px',
           background: 'rgba(11, 74, 62, 0.06)',
           border: '1px solid rgba(11, 74, 62, 0.14)',
         }}
@@ -169,8 +168,8 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
           <div
             style={{
-              width: '36px',
-              height: '36px',
+              width: '34px',
+              height: '34px',
               borderRadius: '50%',
               overflow: 'hidden',
               flexShrink: 0,
@@ -196,39 +195,39 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
               p.username.slice(0, 1).toUpperCase()
             )}
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-              <span
-                style={{
-                  fontSize: '0.79rem',
-                  fontWeight: 800,
-                  color: 'var(--ink-dark)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {p.username}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, flexWrap: 'wrap' }}>
+            <span
+              style={{
+                fontSize: '0.84rem',
+                fontWeight: 800,
+                color: 'var(--ink-dark)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {p.username}
+            </span>
+            {p.playerUid && (
+              <span style={{ fontSize: '0.64rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.14)', padding: '1px 6px', borderRadius: '6px', flexShrink: 0 }}>
+                #{p.playerUid}
               </span>
-              {p.playerUid && (
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.12)', padding: '1px 5px', borderRadius: '6px', flexShrink: 0 }}>
-                  #{p.playerUid}
-                </span>
-              )}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.67rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-              <img
-                src={getRankThumbUrl(getCurrentRank(p.level))}
-                alt=""
-                style={{ width: '16px', height: '16px', objectFit: 'contain', flexShrink: 0 }}
-              />
-              <span>
-                Lv.{p.level} ({p.xp}/{xpMax} XP) &bull; {p.wins}W/{p.losses}L &bull; {p.mmr}
-              </span>
-            </div>
+            )}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>{actions}</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.69rem', fontWeight: 700, color: 'var(--ink-muted)', minWidth: 0 }}>
+            <img
+              src={getRankThumbUrl(getCurrentRank(p.level))}
+              alt=""
+              style={{ width: '16px', height: '16px', objectFit: 'contain', flexShrink: 0 }}
+            />
+            <span>
+              Lv.{p.level} ({p.xp}/{xpMax} XP) &bull; {p.wins}W/{p.losses}L &bull; {p.mmr}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>{actions}</div>
+        </div>
       </div>
     );
   };

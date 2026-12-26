@@ -27,7 +27,7 @@
   min-height: 100%;
   background: transparent;
   overflow: visible;
-  padding-bottom: 24px;
+  padding-bottom: 112px;
 }
 
 .hub-hero {
@@ -67,8 +67,27 @@
 
 .hub-topbar {
   display: flex;
-  align-items: stretch;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-topbar--clean {
+  justify-content: space-between;
+}
+
+.hub-topbar-left,
+.hub-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-mobile .hub-pill {
+  height: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 0 8px 0 11px;
+  font-size: 14px;
 }
 
 .pill-card {

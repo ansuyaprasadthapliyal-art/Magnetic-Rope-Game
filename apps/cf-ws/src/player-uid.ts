@@ -20,11 +20,16 @@ export function canonicalPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
-/** Parses both wrapped `{ state: { level, xp } }` and direct `{ level, xp }` JSON rows. */
-export function parseProgressionLevelXp(raw: unknown): { level: number; xp: number } {
+/** Parses level, xp, gamesPlayed, gamesWon from both wrapped and direct JSON rows. */
+export function parseProgressionStats(raw: unknown): {
+  level: number;
+  xp: number;
+  gamesPlayed: number;
+  gamesWon: number;
+} {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!parsed || typeof parsed !== 'object') return { level: 1, xp: 0 };
+    if (!parsed || typeof parsed !== 'object') return { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
     const candidate =
       'state' in (parsed as Record<string, unknown>) &&
       (parsed as { state?: unknown }).state &&
@@ -33,13 +38,25 @@ export function parseProgressionLevelXp(raw: unknown): { level: number; xp: numb
         : (parsed as Record<string, unknown>);
     const lvlRaw = Number(candidate.level);
     const xpRaw = Number(candidate.xp);
+    const playedRaw = Number(candidate.gamesPlayed);
+    const wonRaw = Number(candidate.gamesWon);
+    const gamesWon = Number.isFinite(wonRaw) && wonRaw >= 0 ? Math.floor(wonRaw) : 0;
+    const gamesPlayed = Math.max(gamesWon, Number.isFinite(playedRaw) && playedRaw >= 0 ? Math.floor(playedRaw) : 0);
     return {
       level: Number.isFinite(lvlRaw) && lvlRaw >= 1 ? Math.floor(lvlRaw) : 1,
       xp: Number.isFinite(xpRaw) && xpRaw >= 0 ? Math.floor(xpRaw) : 0,
+      gamesPlayed,
+      gamesWon,
     };
   } catch {
-    return { level: 1, xp: 0 };
+    return { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
   }
+}
+
+/** Parses both wrapped `{ state: { level, xp } }` and direct `{ level, xp }` JSON rows. */
+export function parseProgressionLevelXp(raw: unknown): { level: number; xp: number } {
+  const s = parseProgressionStats(raw);
+  return { level: s.level, xp: s.xp };
 }
 
 let friendsUidSchemaReady: Promise<void> | null = null;

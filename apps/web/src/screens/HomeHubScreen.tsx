@@ -109,81 +109,57 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
       <div className="hub-mobile">
         <section className="hero-wrap hub-hero">
           <div className="hub-hero-top">
-            <div className="hub-topbar">
-              <button
-                type="button"
-                className="pill-card hub-profile"
-                onClick={onOpenProfile}
-                aria-label={`${playerName}, Lv. ${progression.level} ${rankInfo.current.name}`}
-              >
-                {renderAvatar(22)}
-                <span className="hub-profile-text">
-                  <span className="hub-profile-name">{playerName}</span>
-                  <span className="hub-profile-sub" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                    <img
-                      src={getRankThumbUrl(rankInfo.current)}
-                      alt=""
-                      style={{ width: '24px', height: '24px', objectFit: 'contain', filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
-                    />
-                    Lv. {progression.level} &bull; {rankInfo.current.name}
-                  </span>
-                  <span className="hub-xp-row">
-                    <span className="hub-xp-track">
-                      <span className="hub-xp-fill" style={{ width: `${xpPct}%` }} />
-                    </span>
-                    <span className="hub-xp-num">
-                      {progression.xp}/{xpMax} XP
-                    </span>
-                  </span>
-                </span>
-              </button>
+            <div className="hub-topbar hub-topbar--clean">
+              <div className="hub-topbar-left">
+                <button
+                  type="button"
+                  className="pill-card hub-pill"
+                  onClick={() => setTipBanner('Earn Diamonds by winning matches & 7-Day Streaks!')}
+                  aria-label={`${progression.diamonds} gems`}
+                >
+                  <img src="/icons/diamond.svg" alt="" width={20} height={20} className="gem-ic" />
+                  <span>{progression.diamonds.toLocaleString()}</span>
+                  <span className="hub-pill-plus">+</span>
+                </button>
 
-              <button
-                type="button"
-                className="pill-card hub-pill"
-                onClick={() => setTipBanner('Earn Diamonds by winning matches & 7-Day Streaks!')}
-                aria-label={`${progression.diamonds} gems`}
-              >
-                <img src="/icons/diamond.svg" alt="" width={20} height={20} className="gem-ic" />
-                <span>{progression.diamonds.toLocaleString()}</span>
-                <span className="hub-pill-plus">+</span>
-              </button>
+                <button
+                  type="button"
+                  className="pill-card hub-pill"
+                  onClick={() => setTipBanner('Earn Gold by playing matches & Daily Challenges!')}
+                  aria-label={`${progression.gold} coins`}
+                >
+                  <img src="/icons/coin.svg" alt="" width={20} height={20} className="coin-ic" />
+                  <span>{progression.gold.toLocaleString()}</span>
+                  <span className="hub-pill-plus">+</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                className="pill-card hub-pill"
-                onClick={() => setTipBanner('Earn Gold by playing matches & Daily Challenges!')}
-                aria-label={`${progression.gold} coins`}
-              >
-                <img src="/icons/coin.svg" alt="" width={20} height={20} className="coin-ic" />
-                <span>{progression.gold.toLocaleString()}</span>
-                <span className="hub-pill-plus">+</span>
-              </button>
+              <div className="hub-topbar-right">
+                <button
+                  type="button"
+                  className="pill-card hub-bell"
+                  aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+                  onClick={() => {
+                    setShowNotifs(true);
+                    setShowSettings(false);
+                  }}
+                >
+                  {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
+                  <img src="/icons/notification-circle.png" alt="" className="circle-icon-img" />
+                </button>
 
-              <button
-                type="button"
-                className="pill-card hub-bell"
-                aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
-                onClick={() => {
-                  setShowNotifs(true);
-                  setShowSettings(false);
-                }}
-              >
-                {unreadCount > 0 && <span className="mrg-nav-badge">{unreadCount}</span>}
-                <img src="/icons/notification-circle.png" alt="" className="circle-icon-img" />
-              </button>
-
-              <button
-                type="button"
-                className="pill-card hub-gear"
-                aria-label="Settings"
-                onClick={() => {
-                  setShowSettings(true);
-                  setShowNotifs(false);
-                }}
-              >
-                <img src="/icons/setting-circle.png" alt="" className="circle-icon-img" />
-              </button>
+                <button
+                  type="button"
+                  className="pill-card hub-gear"
+                  aria-label="Settings"
+                  onClick={() => {
+                    setShowSettings(true);
+                    setShowNotifs(false);
+                  }}
+                >
+                  <img src="/icons/setting-circle.png" alt="" className="circle-icon-img" />
+                </button>
+              </div>
             </div>
           </div>
 

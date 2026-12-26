@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureFriendsAndUidSchema, parseProgressionLevelXp } from '../player-uid.js';
+import { ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -16,7 +16,7 @@ export interface LeaderboardEntry {
   losses: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v2';
+const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v3';
 const LEADERBOARD_CACHE_TTL_SEC = 30;
 
 export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -76,9 +76,11 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
 
         const parsed = await Promise.all(
           rows.map(async (row) => {
-            const { level, xp } = row.prog_state
-              ? parseProgressionLevelXp(row.prog_state)
-              : { level: 1, xp: 0 };
+            const prog = row.prog_state
+              ? parseProgressionStats(row.prog_state)
+              : { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
+            const wins = Math.max(Number(row.wins) || 0, prog.gamesWon);
+            const losses = Math.max(Number(row.losses) || 0, Math.max(0, prog.gamesPlayed - prog.gamesWon));
             let avatarUrl = typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null;
             if (!avatarUrl) {
               try {
@@ -98,11 +100,11 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
               playerUid: row.player_uid ? String(row.player_uid) : null,
               username: String(row.username),
               avatarUrl,
-              level,
-              xp,
+              level: prog.level,
+              xp: prog.xp,
               mmr: Number(row.mmr) || 1000,
-              wins: Number(row.wins) || 0,
-              losses: Number(row.losses) || 0,
+              wins,
+              losses,
             };
           })
         );

@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureFriendsAndUidSchema, parseProgressionLevelXp } from '../player-uid.js';
+import { ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
 
 export type FriendshipStatus = 'NONE' | 'PENDING_IN' | 'PENDING_OUT' | 'ACCEPTED' | 'BLOCKED';
 
@@ -41,7 +41,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const norm = cleaned.toLowerCase();
     const isNumericUid = /^\d{4,8}$/.test(cleaned);
-    const cacheKey = `search:players:v9:${norm}:${limit}`;
+    const cacheKey = `search:players:v10:${norm}:${limit}`;
 
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;
@@ -165,9 +165,9 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
           rows.map(async (row) => {
             const id = String(row.id);
             let avatarUrl = typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null;
-            let { level, xp } = row.prog_state
-              ? parseProgressionLevelXp(row.prog_state)
-              : { level: 1, xp: 0 };
+            let { level, xp, gamesPlayed, gamesWon } = row.prog_state
+              ? parseProgressionStats(row.prog_state)
+              : { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
 
             // Only touch Redis if SQL lacked avatar or progression row.
             if (!avatarUrl) {
@@ -187,9 +187,11 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               try {
                 const kvProg = await deps.store.get(`progression:state:${id}`);
                 if (kvProg) {
-                  const parsed = parseProgressionLevelXp(kvProg);
+                  const parsed = parseProgressionStats(kvProg);
                   level = parsed.level;
                   xp = parsed.xp;
+                  gamesPlayed = parsed.gamesPlayed;
+                  gamesWon = parsed.gamesWon;
                 }
               } catch {
                 // Non-fatal
@@ -204,8 +206,8 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
               level,
               xp,
               mmr: Number(row.mmr) || 1000,
-              wins: Number(row.wins) || 0,
-              losses: Number(row.losses) || 0,
+              wins: Math.max(Number(row.wins) || 0, gamesWon),
+              losses: Math.max(Number(row.losses) || 0, Math.max(0, gamesPlayed - gamesWon)),
             };
           })
         );

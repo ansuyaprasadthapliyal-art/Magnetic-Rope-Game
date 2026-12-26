@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { canonicalPair, ensureFriendsAndUidSchema, parseProgressionLevelXp } from '../player-uid.js';
+import { canonicalPair, ensureFriendsAndUidSchema, parseProgressionStats } from '../player-uid.js';
 
 export const MAX_FRIENDS = 40;
 export const MAX_OUTGOING_PENDING = 20;
@@ -91,19 +91,19 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
       const outgoing: FriendEntry[] = [];
 
       for (const row of rows) {
-        const { level, xp } = row.prog_state
-          ? parseProgressionLevelXp(row.prog_state)
-          : { level: 1, xp: 0 };
+        const prog = row.prog_state
+          ? parseProgressionStats(row.prog_state)
+          : { level: 1, xp: 0, gamesPlayed: 0, gamesWon: 0 };
         const entry: FriendEntry = {
           id: row.id,
           playerUid: row.player_uid ? String(row.player_uid) : null,
           username: row.username,
           avatarUrl: row.avatar_url || null,
-          level,
-          xp,
+          level: prog.level,
+          xp: prog.xp,
           mmr: Number(row.mmr) || 1000,
-          wins: Number(row.wins) || 0,
-          losses: Number(row.losses) || 0,
+          wins: Math.max(Number(row.wins) || 0, prog.gamesWon),
+          losses: Math.max(Number(row.losses) || 0, Math.max(0, prog.gamesPlayed - prog.gamesWon)),
           requestedBy: row.requested_by,
         };
         if (row.status === 'ACCEPTED') friends.push(entry);
