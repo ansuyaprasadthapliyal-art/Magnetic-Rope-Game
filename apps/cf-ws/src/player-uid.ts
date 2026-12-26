@@ -46,25 +46,12 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
   if (!friendsUidSchemaReady) {
     friendsUidSchemaReady = (async () => {
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS player_uid BIGINT`;
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
       await sql`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_users_player_uid
           ON users (player_uid)
           WHERE player_uid IS NOT NULL
       `;
-      await sql`
-        CREATE TABLE IF NOT EXISTS friendships (
-          user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          friend_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          status        VARCHAR(16) NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'BLOCKED')),
-          requested_by  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (user_id, friend_id),
-          CHECK (user_id < friend_id)
-        )
-      `;
-      await sql`CREATE INDEX IF NOT EXISTS idx_friendships_user_status ON friendships (user_id, status)`;
-      await sql`CREATE INDEX IF NOT EXISTS idx_friendships_friend_status ON friendships (friend_id, status)`;
 
       // Backfill any existing users missing an 8-digit random numeric UID
       const missing = (await sql`
@@ -77,13 +64,44 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
             await sql`
               UPDATE users
               SET player_uid = ${candidate}::bigint
-              WHERE id = ${row.id}::uuid AND player_uid IS NULL
+              WHERE id::text = ${row.id} AND player_uid IS NULL
             `;
             break;
           } catch {
             // Collision — retry with a fresh random 8-digit UID.
           }
         }
+      }
+
+      try {
+        await sql`
+          CREATE TABLE IF NOT EXISTS player_progression (
+            user_id TEXT PRIMARY KEY,
+            state TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `;
+      } catch (e) {
+        console.error('player_progression create skipped:', e);
+      }
+
+      try {
+        await sql`
+          CREATE TABLE IF NOT EXISTS friendships (
+            user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            friend_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            status        VARCHAR(16) NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'BLOCKED')),
+            requested_by  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, friend_id),
+            CHECK (user_id < friend_id)
+          )
+        `;
+        await sql`CREATE INDEX IF NOT EXISTS idx_friendships_user_status ON friendships (user_id, status)`;
+        await sql`CREATE INDEX IF NOT EXISTS idx_friendships_friend_status ON friendships (friend_id, status)`;
+      } catch (e) {
+        console.error('friendships create skipped:', e);
       }
     })().catch((err) => {
       friendsUidSchemaReady = null;
