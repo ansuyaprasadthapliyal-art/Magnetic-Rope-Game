@@ -12,6 +12,7 @@ import {
 import { xpNeededForLevel, type PlayerProgressionState } from '../engine/progression';
 import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
 import { FriendsPanel } from './FriendsPanel';
+import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 
 export const ProfileScreen: React.FC<{
   playerName: string;
@@ -31,6 +32,7 @@ export const ProfileScreen: React.FC<{
   onShareProfile: () => Promise<string>;
   onOpenCustomize: () => void;
   onGoogleCredential: (credential: string) => void;
+  onAvatarUpdated?: (avatarUrl: string) => void;
   onLogout: () => void;
   onDeleteAccount: () => void;
 }> = ({
@@ -51,6 +53,7 @@ export const ProfileScreen: React.FC<{
   onShareProfile,
   onOpenCustomize,
   onGoogleCredential,
+  onAvatarUpdated,
   onLogout,
   onDeleteAccount,
 }) => {
@@ -69,8 +72,85 @@ export const ProfileScreen: React.FC<{
   const [shareStatus, setShareStatus] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState('');
   const [uidCopied, setUidCopied] = useState(false);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !sessionToken || authUser?.provider !== 'GOOGLE') {
+      setAvatarMsg('Sign in with Google to change your photo.');
+      return;
+    }
+    setAvatarBusy(true);
+    setAvatarMsg('');
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('READ_FAIL'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('IMG_FAIL'));
+          img.onload = () => {
+            const size = 128;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('NO_CANVAS'));
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            let out = canvas.toDataURL('image/webp', 0.8);
+            if (!out.startsWith('data:image/webp')) {
+              out = canvas.toDataURL('image/jpeg', 0.78);
+            }
+            resolve(out);
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(`${getDefaultApiBase()}/v1/me/avatar`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({ avatarUrl: dataUrl }),
+      });
+      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      onAvatarUpdated?.(dataUrl);
+      setAvatarMsg('Photo updated ✓');
+      window.setTimeout(() => setAvatarMsg(''), 2200);
+    } catch {
+      setAvatarMsg('Could not upload photo. Try a smaller JPG/PNG/WebP.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleExportData = async () => {
+    if (!sessionToken) return;
+    try {
+      const res = await fetch(`${getDefaultApiBase()}/v1/me/export`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
+      if (!res.ok) return;
+      const blob = new Blob([await res.text()], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `magnetic-rope-data-${authUser?.playerUid ?? 'me'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {}
+  };
 
   const ctx: AchievementCheckContext = {
     progression,
@@ -113,11 +193,20 @@ export const ProfileScreen: React.FC<{
                   )}
                 </div>
               </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleAvatarFile(e)}
+              />
               <button
                 type="button"
                 className="profile-avatar-edit"
-                aria-label="Edit display name"
-                onClick={() => nameInputRef.current?.focus()}
+                aria-label="Change profile photo"
+                title={authUser?.provider === 'GOOGLE' ? 'Change profile photo' : 'Sign in with Google to change photo'}
+                disabled={avatarBusy}
+                onClick={() => fileInputRef.current?.click()}
               >
                 ✎
               </button>
@@ -229,9 +318,12 @@ export const ProfileScreen: React.FC<{
           {/* Left Column */}
           <div className="profile-col">
             {/* Display Name */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 800 }}>Display Name</div>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, maxWidth: '100%' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800 }}>Display Name</div>
+                {avatarMsg && <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0B7A5C' }}>{avatarMsg}</span>}
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', minWidth: 0, maxWidth: '100%' }}>
                 <input
                   ref={nameInputRef}
                   type="text"
@@ -242,9 +334,12 @@ export const ProfileScreen: React.FC<{
                     if (e.key === 'Enter') handleSave();
                   }}
                   style={{
-                    flex: 1,
+                    flex: '1 1 0',
                     minWidth: 0,
-                    padding: '10px 14px',
+                    maxWidth: '100%',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
                     borderRadius: '12px',
                     border: '1.5px solid #D9C9A5',
                     background: '#FFFDF7',
@@ -256,7 +351,7 @@ export const ProfileScreen: React.FC<{
                 <button
                   type="button"
                   className="btn-emerald"
-                  style={{ padding: '10px 22px', fontSize: '0.84rem', borderRadius: '12px' }}
+                  style={{ padding: '10px 18px', fontSize: '0.84rem', borderRadius: '12px', flexShrink: 0 }}
                   onClick={handleSave}
                 >
                   {nameSavedFlash ? 'Saved ✓' : 'Save'}
@@ -393,6 +488,24 @@ export const ProfileScreen: React.FC<{
                 />
                 <span>Email me game news and offers</span>
               </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.73rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPrivacyModal(true)}
+                  style={{ color: '#0B7A54', fontWeight: 800, background: 'transparent', textDecoration: 'underline', padding: 0, cursor: 'pointer' }}
+                >
+                  Privacy Policy (DPDP Notice)
+                </button>
+                {authUser?.provider === 'GOOGLE' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExportData()}
+                    style={{ color: '#0B7A54', fontWeight: 700, background: 'transparent', textDecoration: 'underline', padding: 0, cursor: 'pointer' }}
+                  >
+                    Export My Data (JSON)
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -587,6 +700,7 @@ export const ProfileScreen: React.FC<{
           </div>
         </div>
       </div>
+      {showPrivacyModal && <PrivacyPolicyModal onClose={() => setShowPrivacyModal(false)} />}
     </div>
   );
 };

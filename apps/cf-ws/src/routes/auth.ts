@@ -187,9 +187,15 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     }
 
     const body = (await c.req.json().catch(() => ({}))) as { username?: string };
-    const cleanName = body?.username?.trim().slice(0, 20);
+    const cleanName = (body?.username ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 20);
     if (!cleanName || cleanName.length < 2) {
       return c.json({ error: 'INVALID_USERNAME' }, 400);
+    }
+    if (/^\d{8}$/.test(cleanName)) {
+      return c.json({ error: 'USERNAME_CANNOT_BE_UID' }, 400);
     }
 
     const raw = await deps.store.get(`user:profile:${claims.sub}`);
@@ -220,5 +226,108 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     );
 
     return c.json({ token: refreshedToken, user: updated });
+  });
+
+  // Update profile avatar ($0 safe: strict MIME + size cap, blocks SVG/XSS)
+  app.patch('/v1/me/avatar', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims || claims.provider !== 'GOOGLE') {
+      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { avatarUrl?: string | null };
+    const avatarUrl = typeof body.avatarUrl === 'string' ? body.avatarUrl.trim() : '';
+
+    const isAllowedGoogle = /^https:\/\/lh\d+\.googleusercontent\.com\/[A-Za-z0-9_=\-\/]+$/.test(avatarUrl);
+    const isAllowedDataImg = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(avatarUrl);
+    if (!avatarUrl || (!isAllowedGoogle && !isAllowedDataImg) || avatarUrl.length > 42_000) {
+      return c.json({ error: 'INVALID_AVATAR' }, 400);
+    }
+
+    const raw = await deps.store.get(`user:profile:${claims.sub}`);
+    const existing = raw
+      ? JSON.parse(raw)
+      : { id: claims.sub, username: claims.username, mmr: 1000, wins: 0, losses: 0, provider: 'GOOGLE' };
+    const updated = { ...existing, avatarUrl };
+
+    await Promise.all([
+      deps.store.set(`user:profile:${claims.sub}`, JSON.stringify(updated), 86400 * 30),
+      deps.sql
+        ? deps.sql`UPDATE users SET avatar_url = ${avatarUrl}, last_seen_at = NOW() WHERE id = ${claims.sub}::uuid`.catch(() => {})
+        : Promise.resolve(),
+    ]);
+
+    return c.json({ ok: true, user: updated });
+  });
+
+  // DPDP Act data export: returns only the signed-in user's own stored data
+  app.get('/v1/me/export', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims || claims.provider !== 'GOOGLE') {
+      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    }
+
+    const profileRaw = await deps.store.get(`user:profile:${claims.sub}`);
+    const progRaw = await deps.store.get(`progression:state:${claims.sub}`);
+    let sqlUser: unknown = null;
+    let sqlFriends: unknown[] = [];
+    if (deps.sql) {
+      try {
+        const u = (await deps.sql`
+          SELECT id::text, player_uid::text, username, auth_provider, created_at, last_seen_at
+          FROM users WHERE id = ${claims.sub}::uuid
+        `) as unknown[];
+        sqlUser = u[0] ?? null;
+      } catch {}
+      try {
+        sqlFriends = (await deps.sql`
+          SELECT status, requested_by::text, created_at
+          FROM friendships
+          WHERE user_id = ${claims.sub}::uuid OR friend_id = ${claims.sub}::uuid
+        `) as unknown[];
+      } catch {}
+    }
+
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      account: sqlUser ?? (profileRaw ? JSON.parse(profileRaw) : null),
+      progression: progRaw ? JSON.parse(progRaw) : null,
+      friendships: sqlFriends,
+    });
+  });
+
+  // DPDP Act §12 right to erasure: permanently deletes the authenticated user's remote data
+  app.delete('/v1/me', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims || claims.provider !== 'GOOGLE') {
+      return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
+    }
+
+    if (deps.sql) {
+      try {
+        await deps.sql`DELETE FROM player_progression WHERE user_id = ${claims.sub}`;
+        await deps.sql`DELETE FROM users WHERE id = ${claims.sub}::uuid`;
+      } catch {
+        return c.json({ error: 'DELETE_FAILED' }, 503);
+      }
+    }
+
+    await Promise.allSettled([
+      deps.store.del(`user:profile:${claims.sub}`),
+      deps.store.del(`progression:state:${claims.sub}`),
+      deps.store.del(`invite:inbox:${claims.sub}`),
+      deps.store.del('leaderboard:top100:v1'),
+    ]);
+
+    return c.json({ ok: true, deleted: true });
   });
 }

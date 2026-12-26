@@ -876,6 +876,25 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## Owner UID `13551421`, DPDP Privacy, Photo Upload & Top 100 Leaderboard (December 26, 2026)
+- **Owner UID Reserved (`apps/cf-ws/src/player-uid.ts`):** Permanently pinned verified owner UUID (`9707b4ba-eb55-4dd4-8644-c39a586e1708`) to **`13551421`** and added it to `RESERVED_UIDS` so random generators can never assign it to anyone else. Verified live (`?q=13551421` → `Shivam Thapliyal`).
+- **Security & DPDP Act 2023 Readiness (`apps/cf-ws/src/routes/auth.ts`, `apps/web/src/components/PrivacyPolicyModal.tsx`):**
+  - Identity strictly bound to UUID + Google `sub`; blocked pure 8-digit UID strings as display names; stripped control chars; `sitemap.xml` stays purely static public URLs.
+  - Added `PATCH /v1/me/avatar` (strict MIME whitelist `image/webp|jpeg|png` or Google avatar URL, `<= 42 KB`, zero SVG/XSS).
+  - Added `GET /v1/me/export` (DPDP data portability JSON download) and real `DELETE /v1/me` (DPDP §12 right to erasure: wipes `player_progression`, `users` cascading related tables, and Redis keys).
+  - Added `PrivacyPolicyModal` linked from Profile + `Export My Data (JSON)` link.
+- **Top 100 Global Leaderboard (`apps/cf-ws/src/routes/leaderboard.ts`, `apps/web/src/components/LeaderboardPanel.tsx`):**
+  - Single SQL query sorted by `level DESC, xp DESC, mmr DESC`, 30s Redis cache (`leaderboard:top100:v1`), searchable by username or 8-digit UID, pinned **`Your Global Rank: #N`** footer.
+  - Added `41 Ranks` / `Top 100 Leaderboard` toggle in `RankLadderScreen.tsx`.
+- **Profile UX Fixes (`apps/web/src/screens/ProfileScreen.tsx`):**
+  - Wired avatar pencil button to client-side `128×128` WebP/JPEG compressor + `PATCH /v1/me/avatar`.
+  - Fixed Display Name input overflow (`flex: 1 1 0; minWidth: 0; maxWidth: 100%; boxSizing: border-box;`).
+- **Verification & Deploy:**
+  - Worker `magnetic-rope-ws`: `179c30bf-2a0a-4ad9-a871-7bee4f3e6ea3` (verified `?q=13551421` & `/v1/leaderboard`).
+  - Pages `magnetic-rope-game`: `https://e05ba697.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`, `108/108` tests PASS).
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:

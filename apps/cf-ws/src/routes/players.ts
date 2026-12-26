@@ -41,7 +41,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const norm = cleaned.toLowerCase();
     const isNumericUid = /^\d{4,8}$/.test(cleaned);
-    const cacheKey = `search:players:v8:${norm}:${limit}`;
+    const cacheKey = `search:players:v9:${norm}:${limit}`;
 
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;

@@ -1,11 +1,18 @@
 import type { NeonSqlClient } from '@mrg/database/worker';
 
-/** Cryptographically random 8-digit non-sequential player UID (10000000..99999999). */
+export const OWNER_USER_ID = '9707b4ba-eb55-4dd4-8644-c39a586e1708';
+export const OWNER_PLAYER_UID = '13551421';
+export const RESERVED_UIDS = new Set<string>([OWNER_PLAYER_UID]);
+
+/** Cryptographically random 8-digit non-sequential player UID (10000000..99999999), skipping reserved UIDs. */
 export function generateRandomPlayerUid(): string {
   const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  const val = 10000000 + (buf[0] % 90000000);
-  return String(val);
+  for (let i = 0; i < 16; i++) {
+    crypto.getRandomValues(buf);
+    const val = String(10000000 + (buf[0] % 90000000));
+    if (!RESERVED_UIDS.has(val)) return val;
+  }
+  return String(20000000 + (buf[0] % 70000000));
 }
 
 /** Deterministic canonical ordering so (A,B) and (B,A) always share one row. */
@@ -52,6 +59,22 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
           ON users (player_uid)
           WHERE player_uid IS NOT NULL
       `;
+
+      // Permanently pin the verified owner account UUID to reserved UID 13551421.
+      try {
+        const conflict = (await sql`
+          SELECT id::text AS id FROM users WHERE player_uid = ${OWNER_PLAYER_UID}::bigint
+        `) as Array<{ id: string }>;
+        if (conflict.length === 0 || conflict[0].id === OWNER_USER_ID) {
+          await sql`
+            UPDATE users
+            SET player_uid = ${OWNER_PLAYER_UID}::bigint
+            WHERE id::text = ${OWNER_USER_ID}
+          `;
+        }
+      } catch (e) {
+        console.error('owner uid pin skipped:', e);
+      }
 
       // Backfill any existing users missing an 8-digit random numeric UID
       const missing = (await sql`

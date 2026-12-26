@@ -1861,7 +1861,13 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === 'RANKS' && <RankLadderScreen playerLevel={progression.level} />}
+        {activeTab === 'RANKS' && (
+          <RankLadderScreen
+            playerLevel={progression.level}
+            currentUserId={authUser?.id ?? null}
+            sessionToken={remoteClientRef.current?.sessionToken ?? null}
+          />
+        )}
 
         {activeTab === 'ACHIEVEMENTS' && (
           <AchievementsScreen
@@ -1972,8 +1978,23 @@ export const App: React.FC = () => {
             }}
             onOpenCustomize={() => setActiveTab('COLLECTION')}
             onGoogleCredential={(cred) => void handleGoogleCredential(cred)}
+            onAvatarUpdated={(avatarUrl) =>
+              setAuthUser((prev) => (prev ? { ...prev, avatarUrl } : prev))
+            }
             onLogout={handleLogout}
             onDeleteAccount={() => {
+              const token = remoteClientRef.current?.sessionToken;
+              if (authUser?.provider === 'GOOGLE' && token) {
+                void fetch(`${getDefaultApiBase()}/v1/me`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${token}` },
+                }).finally(() => {
+                  resetLocalGameProgress(localStorage);
+                  handleLogout();
+                  window.location.reload();
+                });
+                return;
+              }
               resetLocalGameProgress(localStorage);
               handleLogout();
               window.location.reload();

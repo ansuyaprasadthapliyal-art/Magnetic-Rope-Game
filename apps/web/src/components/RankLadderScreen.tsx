@@ -10,6 +10,7 @@ import {
 } from '../engine/ranks';
 import { getRankThemeColor } from '../engine/rankThemes';
 import { RankUpRevealModal } from './RankUpRevealModal';
+import { LeaderboardPanel } from './LeaderboardPanel';
 
 const TrophySvg: React.FC = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -55,7 +56,10 @@ const LockSvg: React.FC = () => (
 
 export const RankLadderScreen: React.FC<{
   playerLevel: number;
-}> = ({ playerLevel }) => {
+  currentUserId?: string | null;
+  sessionToken?: string | null;
+}> = ({ playerLevel, currentUserId = null, sessionToken = null }) => {
+  const [viewMode, setViewMode] = useState<'LADDER' | 'LEADERBOARD'>('LADDER');
   const progress = getRankProgress(playerLevel);
   const { current, next, levelsRemaining, progressPct, isMaxRank } = progress;
 
@@ -132,19 +136,42 @@ export const RankLadderScreen: React.FC<{
             </div>
           </div>
 
-          <div className="rank-current-chip">
-            <img
-              src={getRankThumbUrl(current)}
-              alt={current.name}
-              style={{ width: '26px', height: '26px', objectFit: 'contain' }}
-            />
-            <span>
-              Current: Lv.{playerLevel} {current.name}
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '4px', background: 'rgba(11, 74, 62, 0.08)', padding: '3px', borderRadius: '999px' }}>
+              <button
+                type="button"
+                className={viewMode === 'LADDER' ? 'btn-emerald' : 'btn-cream'}
+                style={{ padding: '5px 12px', fontSize: '0.74rem', borderRadius: '999px' }}
+                onClick={() => setViewMode('LADDER')}
+              >
+                41 Ranks
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'LEADERBOARD' ? 'btn-emerald' : 'btn-cream'}
+                style={{ padding: '5px 12px', fontSize: '0.74rem', borderRadius: '999px' }}
+                onClick={() => setViewMode('LEADERBOARD')}
+              >
+                Top 100 Leaderboard
+              </button>
+            </div>
+            <div className="rank-current-chip">
+              <img
+                src={getRankThumbUrl(current)}
+                alt={current.name}
+                style={{ width: '26px', height: '26px', objectFit: 'contain' }}
+              />
+              <span>
+                Current: Lv.{playerLevel} {current.name}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* 2-Column Split Body */}
+        {viewMode === 'LEADERBOARD' ? (
+          <LeaderboardPanel currentUserId={currentUserId} sessionToken={sessionToken} />
+        ) : (
+        /* 2-Column Split Body */
         <div className="rank-body-split">
           {/* Left Hero Spotlight Card */}
           <div
@@ -272,6 +299,7 @@ export const RankLadderScreen: React.FC<{
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Floating unlock toast for locked ranks (no modal popup) */}
