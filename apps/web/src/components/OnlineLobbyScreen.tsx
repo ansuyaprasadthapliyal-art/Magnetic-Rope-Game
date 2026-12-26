@@ -20,8 +20,8 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
   const [busy, setBusy] = useState(false);
 
   const handleQuickMatch = async () => {
-    if (!client.isGoogleAuthenticated) {
-      setStatus('Continue with Google to access Online Matchmaking.');
+    if (!client.isAuthenticated) {
+      setStatus('Set up your player profile to access Online Matchmaking.');
       return;
     }
     setBusy(true);
@@ -46,8 +46,8 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
   };
 
   const handleCreatePrivate = async () => {
-    if (!client.isGoogleAuthenticated) {
-      setStatus('Continue with Google to create a Private Room.');
+    if (!client.isAuthenticated) {
+      setStatus('Set up your player profile to create a Private Room.');
       return;
     }
     setBusy(true);
@@ -63,8 +63,8 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
 
   const handleJoinCode = async () => {
     if (joinCode.trim().length < 4) return;
-    if (!client.isGoogleAuthenticated) {
-      setStatus('Continue with Google to join a Private Room.');
+    if (!client.isAuthenticated) {
+      setStatus('Set up your player profile to join a Private Room.');
       return;
     }
     setBusy(true);

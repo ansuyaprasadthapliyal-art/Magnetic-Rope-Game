@@ -502,14 +502,6 @@ export const ProfileScreen: React.FC<{
                   </button>
                 </div>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                <input
-                  type="checkbox"
-                  checked={profileExtras.emailOptIn}
-                  onChange={(e) => onUpdateExtras({ emailOptIn: e.target.checked })}
-                />
-                <span>Email me game news and offers</span>
-              </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.73rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"

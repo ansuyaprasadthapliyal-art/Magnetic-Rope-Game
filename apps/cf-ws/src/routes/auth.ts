@@ -62,14 +62,14 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       provider: 'GUEST' as const,
       profileComplete: true,
     };
-    await deps.store.set(`user:profile:${userId}`, JSON.stringify(profile), 86400 * 30);
+    await deps.store.set(`user:profile:${userId}`, JSON.stringify(profile), 86400 * 365);
 
     const token = await signJwt<AuthTokenClaims>(
       {
         sub: userId,
         username,
         provider: 'GUEST',
-        exp: Math.floor(Date.now() / 1000) + 86400 * 30,
+        exp: Math.floor(Date.now() / 1000) + 86400 * 365,
       },
       deps.jwtSecret
     );
@@ -78,6 +78,13 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
   });
 
   app.post('/v1/auth/google', async (c) => {
+    return c.json(
+      { error: 'GOOGLE_AUTH_DISABLED', message: 'Use Play Online profile setup instead.' },
+      410
+    );
+  });
+
+  app.post('/v1/auth/google_legacy_removed', async (c) => {
     const deps = getRuntimeDeps(c.env, c.req.url);
     const body = (await c.req.json().catch(() => ({}))) as { credential?: string };
     const credential = body?.credential?.trim();
