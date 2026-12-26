@@ -111,7 +111,7 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
       aria-label={alt}
       onCanPlay={() => {
         const vid = videoRef.current;
-        if (vid && vid.paused && !document.hidden) {
+        if (vid && vid.paused && !document.hidden && !paused) {
           vid.muted = true;
           void vid.play().catch(() => {});
         }

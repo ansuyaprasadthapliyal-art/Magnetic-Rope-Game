@@ -26,6 +26,12 @@ export const RankUpRevealModal: React.FC<RankUpRevealModalProps> = ({
     setVideoReady(false);
     const vid = videoRef.current;
     if (vid && videoUrls) {
+      vid.muted = true;
+      vid.defaultMuted = true;
+      vid.playsInline = true;
+      vid.setAttribute('muted', '');
+      vid.setAttribute('playsinline', '');
+      vid.setAttribute('webkit-playsinline', '');
       vid.currentTime = 0;
       void vid.play().catch(() => {});
     }

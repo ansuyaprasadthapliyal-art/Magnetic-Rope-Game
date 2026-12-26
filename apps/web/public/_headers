@@ -7,6 +7,9 @@
 /assets/ranks/videos/*
   Cache-Control: public, max-age=31536000, immutable
 
+/assets/hero-loop-*.mp4
+  Cache-Control: public, max-age=31536000, immutable
+
 /assets/ranks/thumb/*
   Cache-Control: public, max-age=31536000, immutable
 
