@@ -11,14 +11,10 @@ interface LoopHeroVideoProps {
 function shouldUseStaticFallback(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
     const nav = navigator as Navigator & {
-      deviceMemory?: number;
       connection?: { saveData?: boolean };
     };
     if (nav.connection?.saveData) return true;
-    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2) return true;
-    if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 2) return true;
   } catch {
     // Ignore capability probe errors
   }
