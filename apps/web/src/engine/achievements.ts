@@ -110,6 +110,7 @@ export interface RecentMatchSummary {
 }
 
 export interface ProfileExtrasState {
+  guestDisplayName?: string;
   bestStreak: number;
   musicEnabled: boolean;
   publicProfile: boolean;
@@ -127,6 +128,7 @@ export function loadProfileExtras(currentStreak = 1): ProfileExtrasState {
     if (raw) {
       const p = JSON.parse(raw) as Partial<ProfileExtrasState>;
       return {
+        guestDisplayName: typeof p.guestDisplayName === 'string' ? p.guestDisplayName.trim().slice(0, 20) : undefined,
         bestStreak: Math.max(currentStreak, Number(p.bestStreak) || 1),
         musicEnabled: p.musicEnabled !== false,
         publicProfile: Boolean(p.publicProfile),

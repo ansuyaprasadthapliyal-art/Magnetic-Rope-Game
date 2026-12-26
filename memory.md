@@ -2,6 +2,8 @@
 
 > **Rule:** Read this file before planning, answering, or implementing any phase of the project. Update it whenever key architectural decisions, phase statuses, or user constraints change.
 
+Guest rooms and shares now earn social counters on success, not on button clicks. A guest display name belongs to this device and resets with local progress.
+
 ---
 
 ## 1. User Constraints & Hosting Stack

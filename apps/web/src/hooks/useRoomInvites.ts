@@ -27,12 +27,14 @@ export interface UseRoomInvitesOptions {
     initial?: { roomId?: string; snapshot?: RoomSnapshotPayload }
   ) => void;
   setHubStatus: (status: string | null) => void;
+  onRoomCreated: () => void;
+  onInviteSent: () => void;
   onJoinByCode: (code: string) => void;
 }
 
 export interface UseRoomInvitesResult {
   pendingInvites: IncomingRoomInvite[];
-  handleInvitePlayer: (targetUserId: string, targetUsername: string) => Promise<void>;
+  handleInvitePlayer: (targetUserId: string, targetUsername: string) => Promise<boolean>;
   handleAcceptInvite: (invite: IncomingRoomInvite) => Promise<void>;
   handleDeclineInvite: (invite: IncomingRoomInvite) => Promise<void>;
 }
@@ -50,6 +52,8 @@ export function useRoomInvites({
   connectToOnlineRoom,
   setHubStatus,
   onJoinByCode,
+  onRoomCreated,
+  onInviteSent,
 }: UseRoomInvitesOptions): UseRoomInvitesResult {
   const [pendingInvites, setPendingInvites] = useState<IncomingRoomInvite[]>([]);
 
@@ -81,17 +85,19 @@ export function useRoomInvites({
 
   const handleInvitePlayer = useCallback(
     async (targetUserId: string, targetUsername: string) => {
-      if (!requireGoogleForOnline('Direct Player Invites')) return;
+      if (!requireGoogleForOnline('Direct Player Invites')) return false;
       const client = remoteClientRef.current;
       const token = client?.sessionToken;
-      if (!client || !token) return;
+      if (!client || !token) return false;
       setHubStatus(`Inviting ${targetUsername}...`);
       try {
         const room = await client.createCustomRoom(
           { ropeSize, surface, magnetsPerPlayer, turnTimerSec },
           equippedSkin
         );
+        onRoomCreated();
         const sent = await sendRoomInvite(token, targetUserId, room.roomCode);
+        if (sent) onInviteSent();
         connectToOnlineRoom(room.wsUrl, room.roomToken, room.roomCode, {
           roomId: room.roomId,
           snapshot: room.snapshot,
@@ -101,8 +107,10 @@ export function useRoomInvites({
             ? `Invite sent to ${targetUsername}! Waiting in room ${room.roomCode}...`
             : `Room ${room.roomCode} ready — share the code with ${targetUsername}.`
         );
+        return sent;
       } catch (err: any) {
         setHubStatus(err?.message ?? 'Could not send invite');
+        return false;
       }
     },
     [
@@ -115,6 +123,8 @@ export function useRoomInvites({
       turnTimerSec,
       equippedSkin,
       connectToOnlineRoom,
+      onRoomCreated,
+      onInviteSent,
     ]
   );
 
