@@ -15,6 +15,18 @@ export function generateRandomPlayerUid(): string {
   return String(20000000 + (buf[0] % 70000000));
 }
 
+/** Cryptographically random recovery code like "MRG-4829-X7K2" (no ambiguous chars 0/O/1/I). */
+export function generateRecoveryCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint8Array(8);
+  crypto.getRandomValues(buf);
+  const seg = (start: number) =>
+    Array.from(buf.slice(start, start + 4))
+      .map((b) => chars[b % chars.length])
+      .join('');
+  return `MRG-${seg(0)}-${seg(4)}`;
+}
+
 /** Deterministic canonical ordering so (A,B) and (B,A) always share one row. */
 export function canonicalPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
@@ -72,6 +84,12 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS player_uid BIGINT`;
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT`;
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(2)`;
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_code VARCHAR(16)`;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_recovery_code
+          ON users (recovery_code)
+          WHERE recovery_code IS NOT NULL
+      `;
       // Allow two players to share the same display name; identity is strictly UUID + unique 8-digit player_uid.
       try {
         await sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_username_key`;

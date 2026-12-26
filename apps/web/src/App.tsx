@@ -64,6 +64,7 @@ import { getDefaultApiBase } from './engine/apiConfig';
 import { resetLocalGameProgress } from './engine/resetLocalGameProgress';
 import { useBotWorker } from './hooks/useBotWorker';
 import { useRoomInvites } from './hooks/useRoomInvites';
+import { useWakeLock } from './hooks/useWakeLock';
 import { PrivateLobbyScreen } from './screens/PrivateLobbyScreen';
 
 // Non-match screens are split out of the initial bundle.
@@ -93,6 +94,7 @@ export const App: React.FC = () => {
   const [showIntro, setShowIntro] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [activeTab, setActiveTab] = useState<NavTab>('PLAY');
   const [inMatchMode, setInMatchMode] = useState<'NONE' | 'OFFLINE' | 'ONLINE'>('NONE');
+  useWakeLock(inMatchMode !== 'NONE');
   const [showOfflineSetup, setShowOfflineSetup] = useState(false);
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [showForfeitConfirm, setShowForfeitConfirm] = useState(false);
@@ -438,6 +440,23 @@ export const App: React.FC = () => {
       setAuthGateMode('NONE');
     } catch (err: any) {
       setAuthStatus(err?.message ?? 'Could not start online profile');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRecoverCode = async (code: string) => {
+    setAuthBusy(true);
+    setAuthStatus('Restoring your account...');
+    try {
+      const user = await remoteClientRef.current!.recoverWithCode(code);
+      setAuthUser(user);
+      setPlayerName(user.username);
+      setAuthStatus(null);
+      setAuthGateReason(null);
+      setAuthGateMode('NONE');
+    } catch (err: any) {
+      setAuthStatus(err?.message ?? 'Could not restore account');
     } finally {
       setAuthBusy(false);
     }
@@ -2188,6 +2207,7 @@ export const App: React.FC = () => {
           busy={authBusy}
           error={authStatus}
           onCreateGuestProfile={(profile) => void handleCreateGuestProfile(profile)}
+          onRecoverCode={(code) => void handleRecoverCode(code)}
           onSkipOffline={() => {
             setAuthGateMode('NONE');
             setAuthGateReason(null);

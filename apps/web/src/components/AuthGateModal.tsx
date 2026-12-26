@@ -13,6 +13,7 @@ interface AuthGateModalProps {
   busy?: boolean;
   error?: string | null;
   onCreateGuestProfile: (profile: { username: string; avatarUrl: string; country: string }) => void;
+  onRecoverCode?: (code: string) => void;
   onSkipOffline: () => void;
   onSaveName: (name: string, country?: string) => void;
 }
@@ -31,6 +32,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   busy,
   error,
   onCreateGuestProfile,
+  onRecoverCode,
   onSkipOffline,
   onSaveName,
 }) => {
@@ -39,6 +41,8 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   const [country, setCountry] = useState(initialCountry || detectDefaultCountry());
   const [pickerOpen, setPickerOpen] = useState(false);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [showRecover, setShowRecover] = useState(false);
+  const [recoverCode, setRecoverCode] = useState('');
 
   const canSubmit = !busy && name.trim().length >= 2 && country.length === 2;
 
@@ -212,6 +216,58 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               ? 'PLAY ONLINE'
               : 'SAVE & CONTINUE'}
         </button>
+
+        {mode === 'GOOGLE_SIGNIN' && onRecoverCode && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {!showRecover ? (
+              <button
+                type="button"
+                onClick={() => setShowRecover(true)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#0B7A5C',
+                  fontSize: '0.75rem',
+                  fontWeight: 800,
+                  textDecoration: 'underline',
+                  cursor: 'pointer',
+                  padding: '2px',
+                }}
+              >
+                Have a Recovery Code? Restore Account
+              </button>
+            ) : (
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <input
+                  value={recoverCode}
+                  onChange={(e) => setRecoverCode(e.target.value.toUpperCase())}
+                  maxLength={14}
+                  placeholder="MRG-XXXX-XXXX"
+                  style={{
+                    flex: 1,
+                    background: '#fffaf2',
+                    border: '1.5px solid #c69a53',
+                    borderRadius: '10px',
+                    padding: '8px 10px',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    letterSpacing: '0.06em',
+                    color: 'var(--ink-dark)',
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn-gold"
+                  disabled={busy || recoverCode.trim().length < 13}
+                  style={{ padding: '8px 12px', fontSize: '0.76rem', borderRadius: '10px', flexShrink: 0 }}
+                  onClick={() => onRecoverCode(recoverCode.trim())}
+                >
+                  Restore
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {mode === 'GOOGLE_SIGNIN' && (
           <button

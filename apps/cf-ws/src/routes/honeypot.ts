@@ -66,7 +66,8 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
       path.startsWith('/v1/invites') ||
       path.startsWith('/v1/friends') ||
       path.startsWith('/v1/leaderboard') ||
-      path.startsWith('/v1/progression');
+      path.startsWith('/v1/progression') ||
+      path.startsWith('/v1/auth/recover');
     if (!isProtectedApi) {
       await next();
       return;

@@ -992,3 +992,15 @@ Browser test: `npm run build`, `npx playwright install chromium`, then `npm --wo
 - **Public Privacy Policy URL:** Created standalone `apps/web/public/privacy.html` live at `https://magnetic-rope-game.pages.dev/privacy.html` for Google Play Console submission (Data Safety, Families/Children's Privacy, DPDP Act 2023, HTTPS/WSS encryption, third-party processors Cloudflare/Neon/Upstash/FlagCDN, in-app JSON export & permanent account deletion instructions).
 - **Updated In-App Modal (`PrivacyPolicyModal.tsx`):** Updated to reflect no forced Google Sign-In, country flag, 20 preset avatars / optional compressed photo, children's safety, and linked directly to `/privacy.html`.
 - **Verification & Deploy:** `@mrg/web` typecheck & build PASS. Deployed to Cloudflare Pages.
+
+
+---
+
+## Account Recovery Codes, Screen Wake Lock & Legacy Cleanup (December 27, 2026)
+- **No-Email Account Recovery Codes (`MRG-XXXX-XXXX`):**
+  - Added `users.recovery_code` unique column + `generateRecoveryCode()` in `apps/cf-ws/src/player-uid.ts`.
+  - Added `GET /v1/me/recovery-code` and `POST /v1/auth/recover` (rate-limited via `honeypot.ts`) in `apps/cf-ws/src/routes/auth.ts`, issuing a fresh 1-year session for the exact existing account (UID, XP, coins, skins, friends, avatar, country).
+  - Wired **Get Backup Recovery Code** in `ProfileScreen.tsx` and **Have a Recovery Code? Restore Account** in `AuthGateModal.tsx`.
+- **Screen Wake Lock (`apps/web/src/hooks/useWakeLock.ts`):** Keeps mobile/tablet screens awake during active Offline & Online matches.
+- **Cleanup & SEO:** Deleted unused `GoogleSignInButton.tsx`; updated `apps/web/public/sitemap.xml` to Cloudflare Pages canonical URLs including `/privacy.html`; fixed leaderboard cache invalidation key on account delete (`leaderboard:top100:v5`).
+- **Verification & Deploy:** `@mrg/cf-ws` typecheck & deploy, `@mrg/web` typecheck, tests (`10/10` files, `108/108` tests), build & Pages deploy.

@@ -82,6 +82,37 @@ export const ProfileScreen: React.FC<{
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
   const [uidCopied, setUidCopied] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
+
+  const handleLoadRecoveryCode = async () => {
+    if (!sessionToken || recoveryBusy) return;
+    if (recoveryCode) {
+      void navigator.clipboard?.writeText(recoveryCode).catch(() => {});
+      setRecoveryCopied(true);
+      window.setTimeout(() => setRecoveryCopied(false), 1800);
+      return;
+    }
+    setRecoveryBusy(true);
+    try {
+      const res = await fetch(`${getDefaultApiBase()}/v1/me/recovery-code`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { recoveryCode?: string };
+      if (data.recoveryCode) {
+        setRecoveryCode(data.recoveryCode);
+        void navigator.clipboard?.writeText(data.recoveryCode).catch(() => {});
+        setRecoveryCopied(true);
+        window.setTimeout(() => setRecoveryCopied(false), 1800);
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleSelectAvatar = async (nextUrl: string) => {
@@ -510,6 +541,21 @@ export const ProfileScreen: React.FC<{
                 >
                   Privacy Policy (DPDP Notice)
                 </button>
+                {authUser && (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadRecoveryCode()}
+                    style={{ color: '#0B7A54', fontWeight: 800, background: 'transparent', textDecoration: 'underline', padding: 0, cursor: 'pointer' }}
+                  >
+                    {recoveryBusy
+                      ? 'Loading code...'
+                      : recoveryCode
+                        ? recoveryCopied
+                          ? `${recoveryCode} (Copied ✓)`
+                          : `Backup Code: ${recoveryCode}`
+                        : 'Get Backup Recovery Code'}
+                  </button>
+                )}
                 {authUser && (
                   <button
                     type="button"

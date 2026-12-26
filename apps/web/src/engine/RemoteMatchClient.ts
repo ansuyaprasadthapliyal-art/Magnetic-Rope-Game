@@ -394,6 +394,27 @@ export class RemoteMatchClient {
     return data.user;
   }
 
+  async recoverWithCode(code: string): Promise<AuthUserProfile> {
+    const res = await fetch(`${this.apiBase}/v1/auth/recover`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: code.trim().toUpperCase() }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(
+        err.error === 'INVALID_RECOVERY_CODE'
+          ? 'Format must be MRG-XXXX-XXXX'
+          : err.error === 'RECOVERY_CODE_NOT_FOUND'
+            ? 'No account found with that Recovery Code'
+            : err.error ?? 'Could not restore account'
+      );
+    }
+    const data = await res.json();
+    this.saveSession(data.token, data.user);
+    return data.user;
+  }
+
   async loginWithGoogle(credential: string): Promise<AuthUserProfile> {
     const res = await fetch(`${this.apiBase}/v1/auth/google`, {
       method: 'POST',

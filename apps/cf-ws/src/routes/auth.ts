@@ -1,7 +1,12 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { signJwt, verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { ensureFriendsAndUidSchema, ensureUserPlayerUid } from '../player-uid.js';
+import {
+  ensureFriendsAndUidSchema,
+  ensureUserPlayerUid,
+  generateRecoveryCode,
+  parseProgressionStats,
+} from '../player-uid.js';
 
 interface GoogleTokenInfo {
   sub: string;
@@ -367,9 +372,124 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       deps.store.del(`user:profile:${claims.sub}`),
       deps.store.del(`progression:state:${claims.sub}`),
       deps.store.del(`invite:inbox:${claims.sub}`),
-      deps.store.del('leaderboard:top100:v1'),
+      deps.store.del('leaderboard:top100:v5'),
     ]);
 
     return c.json({ ok: true, deleted: true });
+  });
+
+  // Get (or lazily generate) a device-transfer Recovery Code (no email/Google needed!)
+  app.get('/v1/me/recovery-code', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    const authHeader = c.req.header('authorization');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    const claims = token ? await verifyJwt<AuthTokenClaims>(token, deps.jwtSecret) : null;
+    if (!claims) return c.json({ error: 'AUTH_REQUIRED' }, 401);
+    if (!deps.sql) return c.json({ error: 'DATABASE_UNAVAILABLE' }, 503);
+
+    try {
+      await ensureFriendsAndUidSchema(deps.sql);
+      const existing = (await deps.sql`
+        SELECT recovery_code FROM users WHERE id = ${claims.sub}::uuid
+      `) as Array<{ recovery_code: string | null }>;
+      if (existing.length === 0) return c.json({ error: 'ACCOUNT_NOT_FOUND' }, 404);
+      if (existing[0].recovery_code) {
+        return c.json({ recoveryCode: existing[0].recovery_code });
+      }
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const code = generateRecoveryCode();
+        try {
+          const updated = (await deps.sql`
+            UPDATE users
+            SET recovery_code = ${code}
+            WHERE id = ${claims.sub}::uuid AND recovery_code IS NULL
+            RETURNING recovery_code
+          `) as Array<{ recovery_code: string | null }>;
+          if (updated[0]?.recovery_code) {
+            return c.json({ recoveryCode: updated[0].recovery_code });
+          }
+        } catch {
+          // Collision — retry
+        }
+      }
+      return c.json({ error: 'CODE_GEN_FAILED' }, 503);
+    } catch {
+      return c.json({ error: 'RECOVERY_UNAVAILABLE' }, 503);
+    }
+  });
+
+  // Restore an existing account on any device using its MRG-XXXX-XXXX Recovery Code
+  app.post('/v1/auth/recover', async (c) => {
+    const deps = getRuntimeDeps(c.env, c.req.url);
+    if (!deps.sql) return c.json({ error: 'DATABASE_UNAVAILABLE' }, 503);
+
+    const body = (await c.req.json().catch(() => ({}))) as { code?: string };
+    const normalized = (body?.code ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
+    if (!/^MRG-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(normalized)) {
+      return c.json({ error: 'INVALID_RECOVERY_CODE' }, 400);
+    }
+
+    try {
+      await ensureFriendsAndUidSchema(deps.sql);
+      const rows = (await deps.sql`
+        SELECT
+          u.id::text AS id,
+          u.player_uid::text AS player_uid,
+          u.username,
+          u.avatar_url,
+          u.country,
+          COALESCE(r.mmr, 1000) AS mmr,
+          COALESCE(r.wins, 0) AS wins,
+          COALESCE(r.losses, 0) AS losses,
+          p.state AS prog_state
+        FROM users u
+        LEFT JOIN player_ratings r ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
+        LEFT JOIN player_progression p ON p.user_id = u.id::text
+        WHERE u.recovery_code = ${normalized}
+        LIMIT 1
+      `) as Array<{
+        id: string;
+        player_uid: string | null;
+        username: string;
+        avatar_url: string | null;
+        country: string | null;
+        mmr: number | string;
+        wins: number | string;
+        losses: number | string;
+        prog_state: string | null;
+      }>;
+
+      if (rows.length === 0) {
+        return c.json({ error: 'RECOVERY_CODE_NOT_FOUND' }, 404);
+      }
+      const row = rows[0];
+      const prog = row.prog_state ? parseProgressionStats(row.prog_state) : null;
+      const profile = {
+        id: row.id,
+        playerUid: row.player_uid ? String(row.player_uid) : null,
+        username: row.username,
+        avatarUrl: row.avatar_url || '/assets/avatars/avatar-01.webp',
+        country: row.country || 'IN',
+        mmr: Number(row.mmr) || 1000,
+        wins: Math.max(Number(row.wins) || 0, prog?.gamesWon ?? 0),
+        losses: Math.max(Number(row.losses) || 0, Math.max(0, (prog?.gamesPlayed ?? 0) - (prog?.gamesWon ?? 0))),
+        provider: 'GUEST' as const,
+        profileComplete: true,
+      };
+      await deps.store.set(`user:profile:${row.id}`, JSON.stringify(profile), 86400 * 365);
+
+      const token = await signJwt<AuthTokenClaims>(
+        {
+          sub: row.id,
+          username: row.username,
+          provider: 'GUEST',
+          exp: Math.floor(Date.now() / 1000) + 86400 * 365,
+        },
+        deps.jwtSecret
+      );
+      return c.json({ token, user: profile });
+    } catch {
+      return c.json({ error: 'RECOVERY_FAILED' }, 503);
+    }
   });
 }
