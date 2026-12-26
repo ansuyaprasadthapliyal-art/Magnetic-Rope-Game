@@ -24,7 +24,7 @@ export const PrivacyPolicyModal: React.FC<{ onClose: () => void }> = ({ onClose 
         className="parchment-card"
         style={{
           width: '100%',
-          maxWidth: '520px',
+          maxWidth: '540px',
           maxHeight: '86dvh',
           overflowY: 'auto',
           padding: '20px',
@@ -34,22 +34,37 @@ export const PrivacyPolicyModal: React.FC<{ onClose: () => void }> = ({ onClose 
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 style={{ fontFamily: 'var(--display)', fontSize: '1.15rem', fontWeight: 800 }}>
-          Privacy Policy &amp; DPDP Data Notice
-        </h3>
-        <p style={{ fontSize: '0.76rem', color: 'var(--ink-soft)', lineHeight: 1.45 }}>
-          Magnetic Rope Game follows the principles of India&apos;s Digital Personal Data Protection
-          (DPDP) Act, 2023. We collect only the minimum data needed to run online multiplayer.
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+          <h3 style={{ fontFamily: 'var(--display)', fontSize: '1.12rem', fontWeight: 800, margin: 0 }}>
+            Privacy Policy &amp; Data Safety Notice
+          </h3>
+          <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
+            Updated Dec 27, 2026
+          </span>
+        </div>
+
+        <p style={{ fontSize: '0.75rem', color: 'var(--ink-soft)', lineHeight: 1.45, margin: 0 }}>
+          Magnetic Rope Game complies with Google Play&apos;s User Data &amp; Families policies and India&apos;s Digital Personal Data Protection (DPDP) Act, 2023. We collect only the minimum data needed to run online multiplayer.
         </p>
 
-        <div style={{ fontSize: '0.74rem', color: 'var(--ink-dark)', lineHeight: 1.5, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div><strong>1. Data We Store:</strong> Display name, optional profile photo, Google account subject ID (never shared publicly), random 8-digit Player UID, game XP/level/MMR, match outcomes, and friend list.</div>
-          <div><strong>2. Purpose:</strong> Authenticating online play, matchmaking, private room invites, leaderboards, friends (max 40), and saving your progression.</div>
-          <div><strong>3. Never Publicly Exposed:</strong> Your email address, auth tokens, and Google subject ID are never returned by search, friends, or leaderboard APIs, and never appear in sitemap.xml.</div>
-          <div><strong>4. Your Rights (DPDP §11–§12):</strong> You can <strong>export your data</strong> (JSON download) or <strong>permanently delete your account &amp; remote data</strong> directly from Profile at any time.</div>
-          <div><strong>5. Retention:</strong> Active accounts remain stored until you delete them. Temporary room states and invites expire automatically in Redis.</div>
-          <div><strong>6. Contact &amp; Grievances:</strong> For data questions or deletion help, contact the creator &amp; developer, <strong>Shivam Thapliyal</strong> (see <em>Settings &rarr; About Us</em>).</div>
+        <div style={{ fontSize: '0.73rem', color: 'var(--ink-dark)', lineHeight: 1.5, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div><strong>1. Data We Collect &amp; Store:</strong> Chosen display name (nickname), selected country code (for the leaderboard flag), chosen preset avatar or optional user-uploaded photo (resized locally to 128&times;128 WebP), random 8-digit Player UID, game progression (level, XP, MMR, wins/losses, unlocked skins), and friend list (max 40). <em>No email, phone number, password, GPS location, contacts, microphone, or advertising ID is required or collected.</em></div>
+          <div><strong>2. Children&apos;s Privacy (Safe for Kids):</strong> Players do <strong>not</strong> need a Google account or personal email to play. Kids can play offline or online using a nickname and preset avatar. Uploaded photos are optional and never required. We do not show third-party behavioral ads.</div>
+          <div><strong>3. How Data Is Used:</strong> Only for online matchmaking, private rooms, friend requests, room invites, leaderboards, and saving your game progress across sessions. We <strong>never sell, rent, or share</strong> player data with advertisers or data brokers.</div>
+          <div><strong>4. Security &amp; Encryption:</strong> All network traffic is encrypted in transit via HTTPS/WSS. Auth tokens and internal IDs are never exposed on public leaderboards, search, or <code>sitemap.xml</code>.</div>
+          <div><strong>5. Third-Party Infrastructure:</strong> Hosting and storage are provided securely by Cloudflare (Pages/Workers), Neon (PostgreSQL database), and Upstash (temporary Redis room state &amp; invites that auto-expire). Country flag images are loaded via <code>flagcdn.com</code> without sending personal identifiers.</div>
+          <div><strong>6. Data Retention &amp; Deletion (Your Rights):</strong> Game data stays stored only while your profile is active. You can <strong>export your data (JSON)</strong> or <strong>permanently delete your account and remote data</strong> anytime from <em>Profile &rarr; Export My Data / Delete Account</em>. Offline-only players store data exclusively on their device.</div>
+          <div><strong>7. Developer &amp; Grievance Contact:</strong> Created &amp; developed by <strong>Shivam Thapliyal</strong>; published on Google Play by <strong>Nibedan Pati</strong>. For privacy or deletion requests, see <em>Settings &rarr; About Us</em> or visit our public policy page below.</div>
         </div>
+
+        <a
+          href="/privacy.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ fontSize: '0.74rem', fontWeight: 800, color: '#0B7A5C', textDecoration: 'underline' }}
+        >
+          Open Full Public Privacy Policy &amp; Data Deletion Page &rarr;
+        </a>
 
         <button type="button" className="btn-emerald" onClick={onClose}>
           Close
