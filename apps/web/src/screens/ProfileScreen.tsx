@@ -10,12 +10,14 @@ import {
   type ProfileExtrasState,
 } from '../engine/achievements';
 import { xpNeededForLevel, type PlayerProgressionState } from '../engine/progression';
-import { getCurrentRank, getRankProgress, getRankThumbUrl } from '../engine/ranks';
+import { getRankProgress, getRankThumbUrl } from '../engine/ranks';
+import { FriendsPanel } from './FriendsPanel';
 
 export const ProfileScreen: React.FC<{
   playerName: string;
   onSaveName: (name: string) => void;
   authUser: AuthUserProfile | null;
+  sessionToken?: string | null;
   progression: PlayerProgressionState;
   profileExtras: ProfileExtrasState;
   unlockedSkinsCount: number;
@@ -35,6 +37,7 @@ export const ProfileScreen: React.FC<{
   playerName,
   onSaveName,
   authUser,
+  sessionToken = null,
   progression,
   profileExtras,
   unlockedSkinsCount,
@@ -66,62 +69,8 @@ export const ProfileScreen: React.FC<{
   const [shareStatus, setShareStatus] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<
-    Array<{ id: string; username: string; avatarUrl: string | null; level: number; mmr: number; wins: number; losses: number }>
-  >([]);
-  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
-  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [uidCopied, setUidCopied] = useState(false);
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!showPlayerSearch) return;
-    const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
-      setSearchResults([]);
-      setSearchError(null);
-      setSearchLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setSearchLoading(true);
-      setSearchError(null);
-      try {
-        const res = await fetch(
-          `${getDefaultApiBase()}/v1/players/search?q=${encodeURIComponent(trimmed)}&limit=8`,
-          { signal: controller.signal }
-        );
-        if (!res.ok) throw new Error(`HTTP_${res.status}`);
-        const data = (await res.json()) as {
-          players?: Array<{ id: string; username: string; avatarUrl?: string | null; level?: number; mmr: number; wins: number; losses: number }>;
-        };
-        setSearchResults(
-          Array.isArray(data.players)
-            ? data.players.map((p) => ({
-                ...p,
-                avatarUrl: p.avatarUrl ?? null,
-                level: typeof p.level === 'number' && p.level >= 1 ? Math.floor(p.level) : 1,
-              }))
-            : []
-        );
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        setSearchError('Search is temporarily unavailable. Please try again.');
-        setSearchResults([]);
-      } finally {
-        setSearchLoading(false);
-      }
-    }, 300);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [showPlayerSearch, searchQuery]);
 
   const ctx: AchievementCheckContext = {
     progression,
@@ -185,6 +134,29 @@ export const ProfileScreen: React.FC<{
                   />
                   Lv. {progression.level} {rankInfo.current.name}
                 </span>
+                {authUser?.playerUid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(authUser.playerUid!).catch(() => {});
+                      setUidCopied(true);
+                      window.setTimeout(() => setUidCopied(false), 1800);
+                    }}
+                    title="Copy 8-digit Player UID"
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      color: '#0B7A5C',
+                      background: 'rgba(22, 199, 132, 0.14)',
+                      border: '1px solid rgba(22, 199, 132, 0.4)',
+                      borderRadius: '999px',
+                      padding: '2px 8px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {uidCopied ? 'UID Copied ✓' : `UID: ${authUser.playerUid}`}
+                  </button>
+                )}
               </div>
               <div className="profile-xp-bar-row">
                 <div className="profile-xp-track">
@@ -451,145 +423,22 @@ export const ProfileScreen: React.FC<{
                 style={{ width: '100%', padding: '9px 14px', fontSize: '0.8rem', borderRadius: '12px' }}
                 onClick={() => setShowPlayerSearch((v) => !v)}
               >
-                {showPlayerSearch ? 'Hide Player Search' : 'Search Player'}
+                {showPlayerSearch ? 'Hide Friends & Search' : 'Friends & Search Player'}
               </button>
 
               {showPlayerSearch && (
                 <div
                   style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    paddingTop: '4px',
+                    paddingTop: '6px',
                     borderTop: '1px solid rgba(18, 48, 58, 0.1)',
                   }}
                 >
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    maxLength={24}
-                    placeholder="Type username (min 2 chars)..."
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: '10px',
-                      border: '1.5px solid #D9C9A5',
-                      background: '#FFFDF7',
-                      fontWeight: 700,
-                      fontSize: '0.8rem',
-                      color: 'var(--ink-dark)',
-                    }}
+                  <FriendsPanel
+                    currentUserId={authUser?.id ?? null}
+                    sessionToken={sessionToken}
+                    isGoogleSignedIn={authUser?.provider === 'GOOGLE'}
+                    onInvitePlayer={onInvitePlayer}
                   />
-                  {searchLoading && (
-                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                      Searching players...
-                    </div>
-                  )}
-                  {!searchLoading && searchError && (
-                    <div style={{ fontSize: '0.74rem', color: '#C53030', fontWeight: 700 }}>
-                      {searchError}
-                    </div>
-                  )}
-                  {!searchLoading && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                    <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                      No players found matching &quot;{searchQuery.trim()}&quot;.
-                    </div>
-                  )}
-                  {!searchLoading && searchResults.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
-                      {searchResults.map((p) => (
-                        <div
-                          key={p.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '8px',
-                            padding: '6px 10px',
-                            borderRadius: '10px',
-                            background: 'rgba(11, 74, 62, 0.06)',
-                            border: '1px solid rgba(11, 74, 62, 0.14)',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                            <div
-                              style={{
-                                width: '34px',
-                                height: '34px',
-                                borderRadius: '50%',
-                                overflow: 'hidden',
-                                flexShrink: 0,
-                                display: 'grid',
-                                placeItems: 'center',
-                                background: 'linear-gradient(135deg, #0D5C4E 0%, #16C784 100%)',
-                                border: '1.5px solid rgba(22, 199, 132, 0.55)',
-                                color: '#FFFFFF',
-                                fontWeight: 900,
-                                fontSize: '0.82rem',
-                              }}
-                            >
-                              {p.avatarUrl && !failedAvatarIds[p.id] ? (
-                                <img
-                                  src={p.avatarUrl}
-                                  alt={p.username}
-                                  referrerPolicy="no-referrer"
-                                  loading="lazy"
-                                  onError={() =>
-                                    setFailedAvatarIds((prev) => ({ ...prev, [p.id]: true }))
-                                  }
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                />
-                              ) : (
-                                p.username.slice(0, 1).toUpperCase()
-                              )}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: '0.78rem',
-                                  fontWeight: 800,
-                                  color: 'var(--ink-dark)',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {p.username}
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.68rem', fontWeight: 700, color: 'var(--ink-muted)' }}>
-                                <img
-                                  src={getRankThumbUrl(getCurrentRank(p.level))}
-                                  alt=""
-                                  style={{ width: '16px', height: '16px', objectFit: 'contain', flexShrink: 0 }}
-                                />
-                                <span>Lv.{p.level} &bull; {p.wins}W/{p.losses}L &bull; {p.mmr}</span>
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn-emerald"
-                            disabled={p.id === authUser?.id}
-                            style={{
-                              padding: '5px 10px',
-                              fontSize: '0.7rem',
-                              borderRadius: '8px',
-                              flexShrink: 0,
-                              opacity: p.id === authUser?.id ? 0.45 : 1,
-                            }}
-                            onClick={async () => {
-                              if (p.id !== authUser?.id && await onInvitePlayer(p.id, p.username)) {
-                                setInvitedIds((prev) => ({ ...prev, [p.id]: true }));
-                              }
-                            }}
-                          >
-                            {p.id === authUser?.id ? 'You' : invitedIds[p.id] ? 'Sent ✓' : 'Invite'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
             </div>

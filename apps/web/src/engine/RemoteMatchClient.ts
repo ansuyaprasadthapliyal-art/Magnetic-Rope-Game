@@ -34,6 +34,7 @@ interface RoomActionResponse {
 
 export interface AuthUserProfile {
   id: string;
+  playerUid?: string | null;
   username: string;
   avatarUrl?: string | null;
   mmr: number;

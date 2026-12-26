@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { signJwt, verifyJwt, type AuthTokenClaims } from '../jwt.js';
+import { ensureUserPlayerUid } from '../player-uid.js';
 
 interface GoogleTokenInfo {
   sub: string;
@@ -77,6 +78,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     let mmr = 1000;
     let wins = 0;
     let losses = 0;
+    let playerUid: string | null = null;
 
     const avatarUrl = info.picture ?? null;
 
@@ -118,6 +120,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
           wins = ratingRows[0].wins;
           losses = ratingRows[0].losses;
         }
+        playerUid = await ensureUserPlayerUid(deps.sql, userId);
       } catch {
         // Fallback cleanly if Postgres is temporarily unreachable
       }
@@ -125,6 +128,7 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const profile = {
       id: userId,
+      playerUid,
       username,
       avatarUrl: info.picture ?? null,
       mmr,
@@ -160,7 +164,15 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const raw = await deps.store.get(`user:profile:${claims.sub}`);
     const profile = raw
       ? JSON.parse(raw)
-      : { id: claims.sub, username: claims.username, avatarUrl: null, mmr: 1000, wins: 0, losses: 0 };
+      : { id: claims.sub, playerUid: null, username: claims.username, avatarUrl: null, mmr: 1000, wins: 0, losses: 0 };
+
+    if (!profile.playerUid && claims.provider === 'GOOGLE' && deps.sql) {
+      const uid = await ensureUserPlayerUid(deps.sql, claims.sub);
+      if (uid) {
+        profile.playerUid = uid;
+        await deps.store.set(`user:profile:${claims.sub}`, JSON.stringify(profile), 86400 * 30);
+      }
+    }
 
     return c.json({ user: profile });
   });

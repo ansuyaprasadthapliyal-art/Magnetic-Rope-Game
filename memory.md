@@ -860,6 +860,22 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## 8-Digit Random Numeric Player UID, Search v4 & 40-Friend System (December 26, 2026)
+- **Migration (`packages/database/migrations/004_friends_and_uid.sql`):** Idempotent migration adding `users.player_uid BIGINT UNIQUE` (backfills existing users with random 8-digit UIDs `10000000–99999999`) and canonical `friendships` table (`CHECK (user_id < friend_id)`, statuses `PENDING`/`ACCEPTED`/`BLOCKED`). **Run once in Neon SQL Editor to activate UIDs & friends storage.**
+- **Backend (`apps/cf-ws/src/`):**
+  - `player-uid.ts`: `generateRandomPlayerUid()`, `ensureUserPlayerUid()`, `canonicalPair()`, `parseProgressionLevelXp()`.
+  - `routes/auth.ts`: assigns/returns `playerUid` on Google sign-in and lazily backfills on `GET /v1/me`.
+  - `routes/players.ts`: upgraded to **single JOIN query** (`users` + `player_ratings` + `player_progression`), fixing N+1 timeouts and returning real `playerUid`, `level`, `xp`, `mmr`, `wins`, `losses`, plus caller's live `friendshipStatus` (`search:players:v4:`). Supports both username and numeric UID search.
+  - `routes/friends.ts` (registered in `index.ts`): `GET /v1/friends`, `POST /v1/friends/request` (supports `targetUserId` or 8-digit `targetUid`, auto-accepts reciprocal pending requests), `POST /v1/friends/:friendId/respond`, `DELETE /v1/friends/:friendId`, `POST /v1/friends/:friendId/block`, enforcing **40-friend cap** on both sides and max 20 outgoing pending requests.
+- **Frontend (`apps/web/src/`):**
+  - `engine/RemoteMatchClient.ts`: added `playerUid?: string | null` to `AuthUserProfile`.
+  - `engine/friends.ts`: typed API client + human-readable error helper.
+  - `screens/FriendsPanel.tsx`: `Search` / `Friends (N/40)` / `Requests` tabs showing real `Lv.X (xp/xpMax XP)`, rank badge, `#UID`, W/L, MMR, `+ Add`/`Accept`/`Decline`/`Remove`/`Invite`.
+  - `screens/ProfileScreen.tsx` & `App.tsx`: copyable `UID: 48291037` pill under player name and wired `FriendsPanel` with `sessionToken`.
+- **Verification:** `@mrg/cf-ws` typecheck PASS; `@mrg/web` typecheck, tests (`108/108`), and build PASS.
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:

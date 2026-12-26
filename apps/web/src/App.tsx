@@ -1917,6 +1917,7 @@ export const App: React.FC = () => {
           <ProfileScreen
             playerName={playerName}
             authUser={authUser}
+            sessionToken={remoteClientRef.current?.sessionToken ?? null}
             progression={progression}
             profileExtras={profileExtras}
             unlockedSkinsCount={magnetSkins.unlocked.length}
