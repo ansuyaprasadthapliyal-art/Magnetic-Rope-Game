@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { canonicalPair, parseProgressionLevelXp } from '../player-uid.js';
+import { canonicalPair, ensureFriendsAndUidSchema, parseProgressionLevelXp } from '../player-uid.js';
 
 export const MAX_FRIENDS = 40;
 export const MAX_OUTGOING_PENDING = 20;
@@ -48,6 +48,7 @@ export function registerWorkerFriendRoutes(app: Hono<{ Bindings: Env }>): void {
     const { deps, claims } = await requireGoogleUser(c);
     if (!claims) return c.json({ error: 'GOOGLE_AUTH_REQUIRED' }, 401);
     if (!deps.sql) return c.json({ friends: [], incoming: [], outgoing: [], count: 0, maxFriends: MAX_FRIENDS, offline: true });
+    try { await ensureFriendsAndUidSchema(deps.sql); } catch {}
 
     try {
       const rows = (await deps.sql`

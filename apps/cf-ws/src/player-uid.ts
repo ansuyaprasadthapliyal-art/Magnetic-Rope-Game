@@ -35,6 +35,64 @@ export function parseProgressionLevelXp(raw: unknown): { level: number; xp: numb
   }
 }
 
+let friendsUidSchemaReady: Promise<void> | null = null;
+
+/**
+ * Idempotent runtime migration matching 004_friends_and_uid.sql.
+ * Ensures users.player_uid, its unique index, the friendships table, and
+ * random 8-digit UIDs for all existing users exist on first use.
+ */
+export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<void> {
+  if (!friendsUidSchemaReady) {
+    friendsUidSchemaReady = (async () => {
+      await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS player_uid BIGINT`;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_player_uid
+          ON users (player_uid)
+          WHERE player_uid IS NOT NULL
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS friendships (
+          user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          friend_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          status        VARCHAR(16) NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'BLOCKED')),
+          requested_by  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (user_id, friend_id),
+          CHECK (user_id < friend_id)
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_friendships_user_status ON friendships (user_id, status)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_friendships_friend_status ON friendships (friend_id, status)`;
+
+      // Backfill any existing users missing an 8-digit random numeric UID
+      const missing = (await sql`
+        SELECT id::text AS id FROM users WHERE player_uid IS NULL LIMIT 50
+      `) as Array<{ id: string }>;
+      for (const row of missing) {
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const candidate = generateRandomPlayerUid();
+          try {
+            await sql`
+              UPDATE users
+              SET player_uid = ${candidate}::bigint
+              WHERE id = ${row.id}::uuid AND player_uid IS NULL
+            `;
+            break;
+          } catch {
+            // Collision — retry with a fresh random 8-digit UID.
+          }
+        }
+      }
+    })().catch((err) => {
+      friendsUidSchemaReady = null;
+      throw err;
+    });
+  }
+  return friendsUidSchemaReady;
+}
+
 /**
  * Ensures the given user has an 8-digit random numeric player_uid in Postgres.
  * Safe to call on login/lookup; returns null if migration hasn't run yet.
@@ -44,6 +102,7 @@ export async function ensureUserPlayerUid(
   userId: string
 ): Promise<string | null> {
   try {
+    await ensureFriendsAndUidSchema(sql);
     const existing = (await sql`
       SELECT player_uid::text AS uid FROM users WHERE id = ${userId}
     `) as Array<{ uid: string | null }>;

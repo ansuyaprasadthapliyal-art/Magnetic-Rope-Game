@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
-import { parseProgressionLevelXp } from '../player-uid.js';
+import { ensureFriendsAndUidSchema, parseProgressionLevelXp } from '../player-uid.js';
 
 export type FriendshipStatus = 'NONE' | 'PENDING_IN' | 'PENDING_OUT' | 'ACCEPTED' | 'BLOCKED';
 
@@ -41,7 +41,7 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
 
     const norm = cleaned.toLowerCase();
     const isNumericUid = /^\d{4,8}$/.test(cleaned);
-    const cacheKey = `search:players:v4:${norm}:${limit}`;
+    const cacheKey = `search:players:v5:${norm}:${limit}`;
 
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;
@@ -60,6 +60,12 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
     if (!players) {
       if (!deps.sql) {
         return c.json({ players: [], query: cleaned, cached: false, offline: true });
+      }
+
+      try {
+        await ensureFriendsAndUidSchema(deps.sql);
+      } catch {
+        // Non-fatal; fallback query below still serves results.
       }
 
       const likePattern = `%${norm}%`;
