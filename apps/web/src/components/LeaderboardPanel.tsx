@@ -15,15 +15,36 @@ interface LeaderboardEntry {
   losses: number;
 }
 
+const LB_STORAGE_KEY = 'mrg_lb_cache_v1';
+
+interface CachedLb {
+  top100: LeaderboardEntry[];
+  myRank: LeaderboardEntry | null;
+  totalPlayers: number;
+}
+
+function readCachedLb(): CachedLb | null {
+  try {
+    const raw = localStorage.getItem(LB_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedLb;
+    if (!Array.isArray(parsed.top100)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export const LeaderboardPanel: React.FC<{
   currentUserId: string | null;
   sessionToken: string | null;
 }> = ({ currentUserId, sessionToken }) => {
+  const initial = readCachedLb();
   const [query, setQuery] = useState('');
-  const [top100, setTop100] = useState<LeaderboardEntry[]>([]);
-  const [myRank, setMyRank] = useState<LeaderboardEntry | null>(null);
-  const [totalPlayers, setTotalPlayers] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [top100, setTop100] = useState<LeaderboardEntry[]>(initial?.top100 ?? []);
+  const [myRank, setMyRank] = useState<LeaderboardEntry | null>(initial?.myRank ?? null);
+  const [totalPlayers, setTotalPlayers] = useState(initial?.totalPlayers ?? 0);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const [retryTick, setRetryTick] = useState(0);
@@ -31,18 +52,17 @@ export const LeaderboardPanel: React.FC<{
   useEffect(() => {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
+    const trimmed = query.trim();
     const timer = window.setTimeout(async () => {
-      setLoading(true);
+      if (top100.length === 0) setLoading(true);
       setError(null);
       try {
-        const trimmed = query.trim();
         const url = trimmed.length >= 2
           ? `${getDefaultApiBase()}/v1/leaderboard?q=${encodeURIComponent(trimmed)}`
           : `${getDefaultApiBase()}/v1/leaderboard`;
         const res = await fetch(url, {
           headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
           signal: controller.signal,
-          cache: 'no-store',
         });
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         const data = (await res.json()) as {
@@ -50,20 +70,30 @@ export const LeaderboardPanel: React.FC<{
           myRank?: LeaderboardEntry | null;
           totalPlayers?: number;
         };
-        setTop100(Array.isArray(data.top100) ? data.top100 : []);
+        const list = Array.isArray(data.top100) ? data.top100 : [];
+        const total = typeof data.totalPlayers === 'number' ? data.totalPlayers : 0;
+        setTop100(list);
         setMyRank(data.myRank ?? null);
-        setTotalPlayers(typeof data.totalPlayers === 'number' ? data.totalPlayers : 0);
+        setTotalPlayers(total);
+        if (!trimmed) {
+          try {
+            localStorage.setItem(
+              LB_STORAGE_KEY,
+              JSON.stringify({ top100: list, myRank: data.myRank ?? null, totalPlayers: total })
+            );
+          } catch {}
+        }
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') {
-          setError('Connection timed out. Tap Retry.');
+          if (top100.length === 0) setError('Connection timed out. Tap Retry.');
           return;
         }
-        setError('Leaderboard is temporarily unavailable. Tap Retry.');
+        if (top100.length === 0) setError('Leaderboard is temporarily unavailable. Tap Retry.');
       } finally {
         window.clearTimeout(timeoutId);
         setLoading(false);
       }
-    }, query.trim() ? 260 : 0);
+    }, trimmed ? 220 : 0);
 
     return () => {
       window.clearTimeout(timer);

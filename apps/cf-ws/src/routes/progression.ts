@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { getRuntimeDeps, type Env } from '../env.js';
 import { verifyJwt, type AuthTokenClaims } from '../jwt.js';
 import { readProgression, writeProgression } from '../progression-store.js';
+import { invalidateLeaderboardMemCache } from './leaderboard.js';
 import { sanitizeProgressionState, type ProgressionState } from '@mrg/shared';
 
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
@@ -72,7 +73,9 @@ export function registerWorkerProgressionRoutes(app: Hono<{ Bindings: Env }>): v
     await writeProgression(deps, claims.sub, merged);
 
     // Clear leaderboard cache so updated level/XP appears immediately.
+    invalidateLeaderboardMemCache();
     await Promise.allSettled([
+      deps.store.del('leaderboard:top100:v3'),
       deps.store.del('leaderboard:top100:v2'),
       deps.store.del('leaderboard:top100:v1'),
     ]);

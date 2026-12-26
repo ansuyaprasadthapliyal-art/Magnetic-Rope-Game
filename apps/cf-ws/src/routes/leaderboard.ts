@@ -17,7 +17,14 @@ export interface LeaderboardEntry {
 }
 
 const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v3';
-const LEADERBOARD_CACHE_TTL_SEC = 30;
+const LEADERBOARD_REDIS_TTL_SEC = 300; // 5 minutes
+const LEADERBOARD_MEM_TTL_MS = 30_000; // 30 seconds in-isolate RAM cache
+
+let memCache: { data: LeaderboardEntry[]; expiresAt: number } | null = null;
+
+export function invalidateLeaderboardMemCache(): void {
+  memCache = null;
+}
 
 export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/v1/leaderboard', async (c) => {
@@ -29,50 +36,69 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
     const callerId = claims && claims.provider === 'GOOGLE' ? claims.sub : null;
 
     let rankedAll: LeaderboardEntry[] | null = null;
-    let cached = false;
+    let cacheSource: 'mem' | 'redis' | 'sql' = 'sql';
 
-    try {
-      const cachedRaw = await deps.store.get(LEADERBOARD_CACHE_KEY);
-      if (cachedRaw) {
-        rankedAll = JSON.parse(cachedRaw) as LeaderboardEntry[];
-        cached = true;
-      }
-    } catch {
-      // Cache miss
+    // 1. Ultra-fast in-isolate RAM cache (~0ms)
+    if (memCache && memCache.expiresAt > Date.now()) {
+      rankedAll = memCache.data;
+      cacheSource = 'mem';
     }
 
+    // 2. Shared Upstash Redis cache (5-min TTL)
+    if (!rankedAll) {
+      try {
+        const cachedRaw = await deps.store.get(LEADERBOARD_CACHE_KEY);
+        if (cachedRaw) {
+          rankedAll = JSON.parse(cachedRaw) as LeaderboardEntry[];
+          memCache = { data: rankedAll, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
+          cacheSource = 'redis';
+        }
+      } catch {
+        // Cache miss
+      }
+    }
+
+    // 3. Single SQL query (skips DDL migration on hot path; runs it only on missing-column error)
     if (!rankedAll) {
       if (!deps.sql) {
         return c.json({ top100: [], myRank: null, totalPlayers: 0, cached: false, offline: true });
       }
       try {
-        await ensureFriendsAndUidSchema(deps.sql);
-        const rows = (await deps.sql`
-          SELECT
-            u.id::text AS id,
-            u.player_uid::text AS player_uid,
-            u.username,
-            u.avatar_url,
-            p.state AS prog_state,
-            COALESCE(r.mmr, 1000) AS mmr,
-            COALESCE(r.wins, 0) AS wins,
-            COALESCE(r.losses, 0) AS losses
-          FROM users u
-          LEFT JOIN player_ratings r
-            ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
-          LEFT JOIN player_progression p
-            ON p.user_id = u.id::text
-          LIMIT 2000
-        `) as Array<{
-          id: string;
-          player_uid: string | null;
-          username: string;
-          avatar_url: string | null;
-          prog_state: string | null;
-          mmr: number | string;
-          wins: number | string;
-          losses: number | string;
-        }>;
+        const runQuery = async () =>
+          (await deps.sql!`
+            SELECT
+              u.id::text AS id,
+              u.player_uid::text AS player_uid,
+              u.username,
+              u.avatar_url,
+              p.state AS prog_state,
+              COALESCE(r.mmr, 1000) AS mmr,
+              COALESCE(r.wins, 0) AS wins,
+              COALESCE(r.losses, 0) AS losses
+            FROM users u
+            LEFT JOIN player_ratings r
+              ON r.user_id = u.id AND r.pool_key = 'RANKED_1V1'
+            LEFT JOIN player_progression p
+              ON p.user_id = u.id::text
+            LIMIT 2000
+          `) as Array<{
+            id: string;
+            player_uid: string | null;
+            username: string;
+            avatar_url: string | null;
+            prog_state: string | null;
+            mmr: number | string;
+            wins: number | string;
+            losses: number | string;
+          }>;
+
+        let rows;
+        try {
+          rows = await runQuery();
+        } catch {
+          await ensureFriendsAndUidSchema(deps.sql);
+          rows = await runQuery();
+        }
 
         const parsed = await Promise.all(
           rows.map(async (row) => {
@@ -117,9 +143,10 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
         });
 
         rankedAll = parsed.map((p, idx) => ({ ...p, rank: idx + 1 }));
+        memCache = { data: rankedAll, expiresAt: Date.now() + LEADERBOARD_MEM_TTL_MS };
 
         try {
-          await deps.store.set(LEADERBOARD_CACHE_KEY, JSON.stringify(rankedAll), LEADERBOARD_CACHE_TTL_SEC);
+          await deps.store.set(LEADERBOARD_CACHE_KEY, JSON.stringify(rankedAll), LEADERBOARD_REDIS_TTL_SEC);
         } catch {
           // Non-fatal
         }
@@ -142,6 +169,16 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
         .slice(0, 100);
     }
 
-    return c.json({ top100, myRank, totalPlayers, cached });
+    if (!rawQ) {
+      c.header('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
+    }
+
+    return c.json({
+      top100,
+      myRank,
+      totalPlayers,
+      cached: cacheSource !== 'sql',
+      cacheSource,
+    });
   });
 }
