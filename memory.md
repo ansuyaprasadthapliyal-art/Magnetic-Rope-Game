@@ -923,6 +923,15 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## Live Load Test & Rate-Limit Protection (December 26, 2026)
+- **Live Concurrency Load Test (`10 → 25 → 50` concurrent, `340` total requests):**
+  - `health`: `170/170 OK`, `0` 5xx/errors (`c=25 p50=308ms`, `c=50 p50=466ms`).
+  - `leaderboard`: `170/170 OK`, `0` 5xx/errors (`c=25 p50=349ms`, `c=50 p50=1157ms`, zero crashes).
+- **Rate Limits Extended (`apps/cf-ws/src/routes/honeypot.ts`):** Added `/v1/friends`, `/v1/leaderboard`, and `/v1/progression` to the 60 req/min sliding-window guard + shadow-decoy protection to protect free-tier quotas from abuse.
+- **Deployed:** Worker `d20cee1a-589b-4f42-a9c4-984ffb14cb6f`.
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:

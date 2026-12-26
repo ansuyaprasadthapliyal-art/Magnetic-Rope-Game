@@ -63,7 +63,10 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
       path.startsWith('/v1/rooms') ||
       path.startsWith('/v1/matchmaking') ||
       path.startsWith('/v1/players') ||
-      path.startsWith('/v1/invites');
+      path.startsWith('/v1/invites') ||
+      path.startsWith('/v1/friends') ||
+      path.startsWith('/v1/leaderboard') ||
+      path.startsWith('/v1/progression');
     if (!isProtectedApi) {
       await next();
       return;
@@ -91,6 +94,15 @@ export function registerWorkerHoneypotAndGuard(app: Hono<{ Bindings: Env }>): vo
       }
       if (path.startsWith('/v1/invites')) {
         return c.json({ invites: [], ok: true });
+      }
+      if (path.startsWith('/v1/friends')) {
+        return c.json({ friends: [], incoming: [], outgoing: [], count: 0, maxFriends: 40 });
+      }
+      if (path.startsWith('/v1/leaderboard')) {
+        return c.json({ top100: [], myRank: null, totalPlayers: 0, cached: false });
+      }
+      if (path.startsWith('/v1/progression')) {
+        return c.json({ ok: true, state: null });
       }
       return c.json({
         roomId: '00000000-0000-0000-0000-000000000000',
