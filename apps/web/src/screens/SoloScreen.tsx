@@ -254,7 +254,7 @@ export const SoloScreen: React.FC<{
                 Pre-arranged tabletop challenge. Place all remaining magnets without triggering a snap.
               </div>
               <img
-                src="/assets/daily-puzzle-preview.png"
+                src="/assets/daily-puzzle-preview.webp"
                 alt="Daily Magnetic Puzzle"
                 className="solo-puzzle-img"
               />
@@ -286,7 +286,7 @@ export const SoloScreen: React.FC<{
           <div className="solo-card">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <img
-                src="/assets/ai-bot-avatar.png"
+                src="/assets/ai-bot-avatar.webp"
                 alt="AI Bot"
                 style={{ width: '42px', height: '42px', borderRadius: '999px', objectFit: 'cover', flexShrink: 0 }}
               />

@@ -5,6 +5,7 @@ interface LoopHeroVideoProps {
   poster: string;
   alt: string;
   className?: string;
+  paused?: boolean;
   onStaticFallback?: (isStatic: boolean) => void;
 }
 
@@ -31,6 +32,7 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
   poster,
   alt,
   className = '',
+  paused = false,
   onStaticFallback,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -55,15 +57,19 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
     vid.setAttribute('webkit-playsinline', '');
 
     const tryPlay = () => {
-      if (document.hidden) return;
+      if (document.hidden || paused) return;
       vid.muted = true;
       void vid.play().catch(() => {});
     };
 
-    tryPlay();
+    if (paused) {
+      vid.pause();
+    } else {
+      tryPlay();
+    }
 
     const handleVis = () => {
-      if (document.hidden) {
+      if (document.hidden || paused) {
         vid.pause();
       } else {
         tryPlay();
@@ -85,7 +91,7 @@ export const LoopHeroVideo: React.FC<LoopHeroVideoProps> = ({
       window.removeEventListener('touchstart', handleFirstGesture);
       window.removeEventListener('pointerdown', handleFirstGesture);
     };
-  }, [staticOnly, videoFailed, src]);
+  }, [staticOnly, videoFailed, src, paused]);
 
   if (staticOnly || videoFailed) {
     return <img className={className} src={poster} alt={alt} />;

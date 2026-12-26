@@ -1688,7 +1688,7 @@ export const App: React.FC = () => {
   // =========================================================================
   return (
     <div className="mrg-shell">
-      <SkyIslandBackdrop />
+      <SkyIslandBackdrop paused={activeTab !== 'PLAY'} />
       {updateAvailable && (
         <div className="mrg-update-toast" role="status">
           <span>New version ready</span>

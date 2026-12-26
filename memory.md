@@ -895,6 +895,19 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## Performance Optimization — WebP Compression & Hidden Hero Video Pause (December 26, 2026)
+- **-4.09 MB (-95.4%) asset reduction with zero removed features:**
+  - `daily-puzzle-preview.png` (`1,773.9 KB`) → `.webp` (`42.3 KB`)
+  - `ai-bot-avatar.png` (`1,030.3 KB`) → `.webp` (`8.9 KB`)
+  - `team/shivam-thapliyal.jpg` (`33.4 KB`) → `.webp` (`8.9 KB`)
+  - `team/nibedan-pati.jpg` (`118.5 KB`) → `.webp` (`7.3 KB`)
+  - `arena-hybrid.webp` (`662.2 KB`) → `85.6 KB`
+  - `arena-mobile.webp` (`670.9 KB`) → `45.7 KB`
+- **Pause Home Hero Video on Other Tabs:** Added `paused?: boolean` to `LoopHeroVideo.tsx` and `SkyIslandBackdrop.tsx`, passed `paused={activeTab !== 'PLAY'}` from `App.tsx` so GPU/CPU video decoding drops to 0% on Profile, Ranking, Daily Tasks, Achievements, and Customize.
+- **Verification & Deploy:** `@mrg/web` typecheck, tests (`108/108`), build PASS. Deployed to `https://784479e9.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:

@@ -54,7 +54,7 @@ export const AboutUsContent: React.FC<AboutUsContentProps> = ({ onClose }) => {
       <section className="about-card about-card--creator" aria-label="Creator and Sole Developer">
         <div className="about-person">
           <img
-            src="/assets/team/shivam-thapliyal.jpg"
+            src="/assets/team/shivam-thapliyal.webp"
             alt="Shivam Thapliyal"
             className="about-avatar about-avatar--creator"
           />
@@ -84,7 +84,7 @@ export const AboutUsContent: React.FC<AboutUsContentProps> = ({ onClose }) => {
       <section className="about-card about-card--publisher" aria-label="Publisher and Promotion">
         <div className="about-person">
           <img
-            src="/assets/team/nibedan-pati.jpg"
+            src="/assets/team/nibedan-pati.webp"
             alt="Nibedan Pati"
             className="about-avatar about-avatar--publisher"
           />

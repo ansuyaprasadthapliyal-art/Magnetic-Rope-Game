@@ -5,7 +5,7 @@ import { LoopHeroVideo } from './LoopHeroVideo';
  * Full-page continuous looping video backdrop ("behind text" across all devices),
  * with automatic .webp poster fallback on low-RAM / Data-Saver / reduced-motion devices.
  */
-export const SkyIslandBackdrop: React.FC = () => {
+export const SkyIslandBackdrop: React.FC<{ paused?: boolean }> = ({ paused = false }) => {
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= window.innerHeight : true
   );
@@ -42,6 +42,7 @@ export const SkyIslandBackdrop: React.FC = () => {
         poster={isLandscape ? '/assets/arena-hybrid.webp' : '/assets/arena-mobile.webp'}
         alt=""
         className="sky-backdrop-video"
+        paused={paused}
       />
       <div
         style={{
