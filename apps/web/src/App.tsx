@@ -251,6 +251,30 @@ export const App: React.FC = () => {
     };
   }, [authUser?.id, authUser?.provider, authUser?.playerUid]);
 
+  // Sync local progression (level, xp, wins, gamesPlayed) to Worker/Postgres so Leaderboard & Search stay live.
+  useEffect(() => {
+    const token = remoteClientRef.current?.sessionToken;
+    if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
+    const timer = window.setTimeout(() => {
+      void fetch(`${getDefaultApiBase()}/v1/progression/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ state: progression }),
+      }).catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [
+    authUser?.id,
+    authUser?.provider,
+    progression.level,
+    progression.xp,
+    progression.gamesPlayed,
+    progression.gamesWon,
+  ]);
+
   useEffect(() => {
     const controller = new AbortController();
     let request: AbortController | undefined;

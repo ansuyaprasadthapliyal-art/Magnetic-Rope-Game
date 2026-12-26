@@ -76,6 +76,20 @@ export async function ensureFriendsAndUidSchema(sql: NeonSqlClient): Promise<voi
         console.error('owner uid pin skipped:', e);
       }
 
+      // One-time cleanup requested by owner: remove Mamata Moitro_4439 (#29982502)
+      try {
+        const target = (await sql`
+          SELECT id::text AS id FROM users
+          WHERE player_uid = 29982502::bigint AND username = 'Mamata Moitro_4439'
+        `) as Array<{ id: string }>;
+        if (target.length > 0) {
+          await sql`DELETE FROM player_progression WHERE user_id = ${target[0].id}`;
+          await sql`DELETE FROM users WHERE id = ${target[0].id}::uuid`;
+        }
+      } catch (e) {
+        console.error('cleanup skipped:', e);
+      }
+
       // Backfill any existing users missing an 8-digit random numeric UID
       const missing = (await sql`
         SELECT id::text AS id FROM users WHERE player_uid IS NULL LIMIT 50

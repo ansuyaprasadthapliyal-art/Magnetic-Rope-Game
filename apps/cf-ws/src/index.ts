@@ -8,6 +8,7 @@ import { registerWorkerInviteRoutes } from './routes/invites.js';
 import { registerWorkerLeaderboardRoutes } from './routes/leaderboard.js';
 import { registerWorkerMatchmakingRoutes } from './routes/matchmaking.js';
 import { registerWorkerPlayerRoutes } from './routes/players.js';
+import { registerWorkerProgressionRoutes } from './routes/progression.js';
 import { registerWorkerPuzzleRoutes } from './routes/puzzles.js';
 import { registerWorkerRoomRoutes } from './routes/rooms.js';
 import { getRuntimeDeps } from './env.js';
@@ -73,6 +74,7 @@ registerWorkerLeaderboardRoutes(app);
 registerWorkerRoomRoutes(app);
 registerWorkerMatchmakingRoutes(app);
 registerWorkerPlayerRoutes(app);
+registerWorkerProgressionRoutes(app);
 registerWorkerPuzzleRoutes(app);
 
 export default {

@@ -16,7 +16,7 @@ export interface LeaderboardEntry {
   losses: number;
 }
 
-const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v1';
+const LEADERBOARD_CACHE_KEY = 'leaderboard:top100:v2';
 const LEADERBOARD_CACHE_TTL_SEC = 30;
 
 export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): void {
@@ -74,22 +74,38 @@ export function registerWorkerLeaderboardRoutes(app: Hono<{ Bindings: Env }>): v
           losses: number | string;
         }>;
 
-        const parsed = rows.map((row) => {
-          const { level, xp } = row.prog_state
-            ? parseProgressionLevelXp(row.prog_state)
-            : { level: 1, xp: 0 };
-          return {
-            id: row.id,
-            playerUid: row.player_uid ? String(row.player_uid) : null,
-            username: String(row.username),
-            avatarUrl: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null,
-            level,
-            xp,
-            mmr: Number(row.mmr) || 1000,
-            wins: Number(row.wins) || 0,
-            losses: Number(row.losses) || 0,
-          };
-        });
+        const parsed = await Promise.all(
+          rows.map(async (row) => {
+            const { level, xp } = row.prog_state
+              ? parseProgressionLevelXp(row.prog_state)
+              : { level: 1, xp: 0 };
+            let avatarUrl = typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : null;
+            if (!avatarUrl) {
+              try {
+                const profileRaw = await deps.store.get(`user:profile:${row.id}`);
+                if (profileRaw) {
+                  const cachedProf = JSON.parse(profileRaw) as { avatarUrl?: string | null };
+                  if (typeof cachedProf.avatarUrl === 'string' && cachedProf.avatarUrl) {
+                    avatarUrl = cachedProf.avatarUrl;
+                  }
+                }
+              } catch {
+                // Non-fatal
+              }
+            }
+            return {
+              id: row.id,
+              playerUid: row.player_uid ? String(row.player_uid) : null,
+              username: String(row.username),
+              avatarUrl,
+              level,
+              xp,
+              mmr: Number(row.mmr) || 1000,
+              wins: Number(row.wins) || 0,
+              losses: Number(row.losses) || 0,
+            };
+          })
+        );
 
         parsed.sort((a, b) => {
           if (b.level !== a.level) return b.level - a.level;
