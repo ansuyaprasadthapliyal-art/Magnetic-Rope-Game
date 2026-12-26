@@ -99,89 +99,104 @@ export function getUtcDateKey(d = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+export interface TaskTierInfo {
+  name: 'Rookie' | 'Challenger' | 'Master' | 'Legend';
+  minLevel: number;
+  color: string;
+  bg: string;
+}
+
+export function getTaskTierForLevel(level: number): TaskTierInfo {
+  if (level >= 35) return { name: 'Legend', minLevel: 35, color: '#92400E', bg: '#FEF3C7' };
+  if (level >= 15) return { name: 'Master', minLevel: 15, color: '#6D28D9', bg: '#EDE9FE' };
+  if (level >= 5) return { name: 'Challenger', minLevel: 5, color: '#0369A1', bg: '#E0F2FE' };
+  return { name: 'Rookie', minLevel: 1, color: '#047857', bg: '#D1FAE5' };
+}
+
 /**
- * Deterministic 90-day (3-month) challenge & task generator keyed by UTC date.
- * Guarantees 90 days of rotating objectives without any manual daily updates.
+ * Deterministic 90-day (3-month) challenge & task generator keyed by UTC date
+ * AND scaled to the player's current level tier (Rookie / Challenger / Master / Legend).
+ * Guarantees 3 DISTINCT task metrics every day (never duplicate "Win 1" + "Win 2").
  */
-export function buildDailyScheduleForDate(dateKey: string): {
+export function buildDailyScheduleForDate(dateKey: string, playerLevel = 1): {
   challengeTitle: string;
   challengeTarget: number;
   tasks: DailyTask[];
 } {
   const epochDays = Math.floor(new Date(`${dateKey}T00:00:00Z`).getTime() / 86400000);
   const dayIndex = ((epochDays % 90) + 90) % 90;
+  const tier = getTaskTierForLevel(playerLevel);
 
-  const challenges = [
-    { title: 'Complete 3 games today!', target: 3 },
-    { title: 'Win 2 matches in any mode!', target: 2 },
-    { title: 'Play 4 tabletop matches!', target: 4 },
-    { title: 'Win 1 match with zero snaps!', target: 1 },
-    { title: 'Complete 2 online or room games!', target: 2 },
-    { title: 'Win 3 matches today!', target: 3 },
-  ];
+  const challengePoolByTier: Record<TaskTierInfo['name'], Array<{ title: string; target: number }>> = {
+    Rookie: [
+      { title: 'Complete 2 games today!', target: 2 },
+      { title: 'Win 1 match in any mode!', target: 1 },
+      { title: 'Play 3 tabletop matches!', target: 3 },
+    ],
+    Challenger: [
+      { title: 'Win 2 matches in any mode!', target: 2 },
+      { title: 'Complete 4 tabletop matches!', target: 4 },
+      { title: 'Play 2 online or room games!', target: 2 },
+    ],
+    Master: [
+      { title: 'Win 4 matches in any mode!', target: 4 },
+      { title: 'Complete 6 tabletop matches!', target: 6 },
+      { title: 'Win 2 matches with zero snaps!', target: 2 },
+    ],
+    Legend: [
+      { title: 'Win 6 matches in any mode!', target: 6 },
+      { title: 'Complete 10 tabletop matches!', target: 10 },
+      { title: 'Win 3 matches with zero snaps!', target: 3 },
+    ],
+  };
+  const challenges = challengePoolByTier[tier.name];
   const challenge = challenges[dayIndex % challenges.length];
 
-  const taskPool: Array<Omit<DailyTask, 'id' | 'progress' | 'claimed'>> = [
-    {
-      title: 'Play 2 Matches',
-      metric: 'GAMES_PLAYED',
-      target: 2,
-      rewardGold: 30_000,
-      rewardDiamonds: 500,
-      rewardXp: 90,
-    },
-    {
-      title: 'Win 1 Match',
-      metric: 'GAMES_WON',
-      target: 1,
-      rewardGold: 50_000,
-      rewardDiamonds: 750,
-      rewardXp: 120,
-    },
-    {
-      title: 'Clean Placement (Zero-Snap Win)',
-      metric: 'ZERO_SNAP_WIN',
-      target: 1,
-      rewardGold: 100_000,
-      rewardDiamonds: 1_500,
-      rewardXp: 160,
-    },
-    {
-      title: 'Play 1 Online / Private Match',
-      metric: 'ONLINE_GAMES',
-      target: 1,
-      rewardGold: 75_000,
-      rewardDiamonds: 1_000,
-      rewardXp: 130,
-    },
-    {
-      title: 'Play 5 Matches',
-      metric: 'GAMES_PLAYED',
-      target: 5,
-      rewardGold: 150_000,
-      rewardDiamonds: 2_000,
-      rewardXp: 200,
-    },
-    {
-      title: 'Win 2 Matches',
-      metric: 'GAMES_WON',
-      target: 2,
-      rewardGold: 120_000,
-      rewardDiamonds: 1_500,
-      rewardXp: 180,
-    },
-  ];
+  const poolsByTier: Record<TaskTierInfo['name'], Array<Omit<DailyTask, 'id' | 'progress' | 'claimed'>>> = {
+    Rookie: [
+      { title: 'Play 2 Matches', metric: 'GAMES_PLAYED', target: 2, rewardGold: 25_000, rewardDiamonds: 300, rewardXp: 90 },
+      { title: 'Win 1 Match', metric: 'GAMES_WON', target: 1, rewardGold: 45_000, rewardDiamonds: 500, rewardXp: 120 },
+      { title: 'Play 1 Online / Private Match', metric: 'ONLINE_GAMES', target: 1, rewardGold: 60_000, rewardDiamonds: 750, rewardXp: 140 },
+      { title: 'Zero-Snap Win (Clean Play)', metric: 'ZERO_SNAP_WIN', target: 1, rewardGold: 75_000, rewardDiamonds: 900, rewardXp: 160 },
+    ],
+    Challenger: [
+      { title: 'Play 4 Matches', metric: 'GAMES_PLAYED', target: 4, rewardGold: 75_000, rewardDiamonds: 1_000, rewardXp: 150 },
+      { title: 'Win 2 Matches', metric: 'GAMES_WON', target: 2, rewardGold: 120_000, rewardDiamonds: 1_500, rewardXp: 190 },
+      { title: 'Play 2 Online / Private Matches', metric: 'ONLINE_GAMES', target: 2, rewardGold: 110_000, rewardDiamonds: 1_400, rewardXp: 180 },
+      { title: '1 Zero-Snap Win', metric: 'ZERO_SNAP_WIN', target: 1, rewardGold: 150_000, rewardDiamonds: 2_500, rewardXp: 240 },
+    ],
+    Master: [
+      { title: 'Play 7 Matches', metric: 'GAMES_PLAYED', target: 7, rewardGold: 180_000, rewardDiamonds: 2_500, rewardXp: 250 },
+      { title: 'Win 4 Matches', metric: 'GAMES_WON', target: 4, rewardGold: 280_000, rewardDiamonds: 4_000, rewardXp: 320 },
+      { title: 'Play 4 Online / Private Matches', metric: 'ONLINE_GAMES', target: 4, rewardGold: 250_000, rewardDiamonds: 3_500, rewardXp: 300 },
+      { title: '2 Zero-Snap Wins', metric: 'ZERO_SNAP_WIN', target: 2, rewardGold: 400_000, rewardDiamonds: 6_000, rewardXp: 380 },
+    ],
+    Legend: [
+      { title: 'Play 10 Matches', metric: 'GAMES_PLAYED', target: 10, rewardGold: 500_000, rewardDiamonds: 7_500, rewardXp: 420 },
+      { title: 'Win 6 Matches', metric: 'GAMES_WON', target: 6, rewardGold: 750_000, rewardDiamonds: 10_000, rewardXp: 520 },
+      { title: 'Play 6 Online / Private Matches', metric: 'ONLINE_GAMES', target: 6, rewardGold: 650_000, rewardDiamonds: 9_000, rewardXp: 480 },
+      { title: '3 Zero-Snap Wins', metric: 'ZERO_SNAP_WIN', target: 3, rewardGold: 1_000_000, rewardDiamonds: 15_000, rewardXp: 600 },
+    ],
+  };
 
-  const t1 = taskPool[dayIndex % taskPool.length];
-  const t2 = taskPool[(dayIndex + 2) % taskPool.length];
-  const t3 = taskPool[(dayIndex + 4) % taskPool.length];
+  // Pick 3 distinct metrics deterministically for the date.
+  const taskPool = poolsByTier[tier.name];
+  const selected: Array<Omit<DailyTask, 'id' | 'progress' | 'claimed'>> = [];
+  const usedMetrics = new Set<DailyTaskMetric>();
+  for (let i = 0; i < taskPool.length && selected.length < 3; i++) {
+    const candidate = taskPool[(dayIndex + i) % taskPool.length];
+    if (!usedMetrics.has(candidate.metric)) {
+      usedMetrics.add(candidate.metric);
+      selected.push(candidate);
+    }
+  }
 
   return {
     challengeTitle: challenge.title,
     challengeTarget: challenge.target,
-    tasks: [t1, t2, t3].map((t, idx) => ({
+    tasks: selected.map((t, idx) => ({
       ...t,
-      id: `${dateKey}-task-${idx}`,
+      id: `${dateKey}-L${tier.minLevel}-task-${idx}`,
       progress: 0,
       claimed: false,
     })),
@@ -257,7 +272,7 @@ function sanitizeTask(raw: unknown, index: number, dateKey: string): DailyTask |
     metric,
     target,
     progress: toSafeInt(task.progress, 0, 0, target),
-    rewardGold: toSafeInt(task.rewardGold, 0, 0, 100_000),
+    rewardGold: toSafeInt(task.rewardGold, 0, 0, 2_000_000),
     rewardDiamonds: toSafeInt(task.rewardDiamonds, 0, 0, 100_000),
     rewardXp: toSafeInt(task.rewardXp, 0, 0, 100_000),
     claimed: task.claimed === true,
@@ -390,7 +405,7 @@ export function normalizeProgression(
         : sanitized.lastLoginDate === today
           ? sanitized.loginStreak
           : 1;
-    const rotated = buildDailyScheduleForDate(today);
+    const rotated = buildDailyScheduleForDate(today, sanitized.level);
     state = {
       ...sanitized,
       dailyDateKey: today,

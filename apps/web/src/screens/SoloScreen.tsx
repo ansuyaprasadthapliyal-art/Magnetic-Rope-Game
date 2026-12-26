@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import type { BotDifficulty } from '@mrg/physics';
+import { getTaskTierForLevel } from '@mrg/shared';
 import { LOGIN_REWARDS_7DAY, type PlayerProgressionState } from '../engine/progression';
+
+function formatCompactNum(n: number): string {
+  if (n >= 10_000_000) return `${(n / 10_000_000).toFixed(n % 10_000_000 === 0 ? 0 : 1)}Cr`;
+  if (n >= 100_000) return `${(n / 100_000).toFixed(n % 100_000 === 0 ? 0 : 1)}L`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
+  return String(n);
+}
 
 function getSecondsUntilUtcMidnight(): number {
   const now = new Date();
@@ -48,6 +56,7 @@ export const SoloScreen: React.FC<{
   const currentDay = ((progression.loginStreak - 1) % 7) + 1;
   const doneCount = progression.dailyTasks.filter((t) => t.progress >= t.target || t.claimed).length;
   const seasonDaysLeft = getSeasonDaysLeft();
+  const taskTier = getTaskTierForLevel(progression.level);
 
   const taskIconStyle = (metric: string) => {
     if (metric === 'GAMES_PLAYED') return { bg: '#DDF0FF', icon: '🎮' };
@@ -149,12 +158,12 @@ export const SoloScreen: React.FC<{
                       <div style={{ fontWeight: 900, fontSize: '0.82rem' }}>D{r.day}</div>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.72rem', fontWeight: 800 }}>
                         <img src="/icons/coin.svg" alt="" width={13} height={13} className="coin-ic" />
-                        <span>{r.gold}</span>
+                        <span>{formatCompactNum(r.gold)}</span>
                       </div>
                       {r.diamonds > 0 && (
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.72rem', fontWeight: 800 }}>
                           <img src="/icons/diamond.svg" alt="" width={13} height={13} className="gem-ic" />
-                          <span>{r.diamonds}</span>
+                          <span>{formatCompactNum(r.diamonds)}</span>
                         </div>
                       )}
                     </div>
@@ -167,8 +176,21 @@ export const SoloScreen: React.FC<{
           <div className="solo-card">
             <div className="solo-card-head">
               <div>
-                <div style={{ fontWeight: 900, fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <div style={{ fontWeight: 900, fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
                   <span>✅</span> Today&apos;s Rotating Tasks
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 900,
+                      color: taskTier.color,
+                      background: taskTier.bg,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      border: `1px solid ${taskTier.color}33`,
+                    }}
+                  >
+                    Lv.{progression.level} &bull; {taskTier.name}
+                  </span>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: '2px' }}>
                   90-Day Season • 🕒 New tasks in {formatHms(resetSec)}
@@ -203,12 +225,12 @@ export const SoloScreen: React.FC<{
                   <div className="solo-reward-pills">
                     <span className="solo-chip solo-chip--gold">
                       <img src="/icons/coin.svg" alt="" width={13} height={13} className="coin-ic" />
-                      {t.rewardGold}
+                      {formatCompactNum(t.rewardGold)}
                     </span>
                     {t.rewardDiamonds > 0 && (
                       <span className="solo-chip solo-chip--gem">
                         <img src="/icons/diamond.svg" alt="" width={13} height={13} className="gem-ic" />
-                        {t.rewardDiamonds}
+                        {formatCompactNum(t.rewardDiamonds)}
                       </span>
                     )}
                     <span className="solo-chip solo-chip--xp">+{t.rewardXp} XP</span>

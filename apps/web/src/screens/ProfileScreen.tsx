@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
+import { CountryFlag } from '../components/CountryFlag';
+import { CountryPickerModal } from '../components/CountryPickerModal';
 import { getDefaultApiBase } from '../engine/apiConfig';
-import { COUNTRIES, detectDefaultCountry, getCountryFlag } from '../engine/countries';
+import { detectDefaultCountry, getCountryName } from '../engine/countries';
 import type { AuthUserProfile } from '../engine/RemoteMatchClient';
 import {
   ACHIEVEMENTS_60,
@@ -76,6 +78,7 @@ export const ProfileScreen: React.FC<{
   const [showPlayerSearch, setShowPlayerSearch] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showCountryPicker, setShowCountryPicker] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
   const [uidCopied, setUidCopied] = useState(false);
@@ -183,8 +186,9 @@ export const ProfileScreen: React.FC<{
 
             <div className="profile-hero-meta">
               <div className="profile-name-row">
-                <span className="profile-display-name">
-                  {authUser?.country ? `${getCountryFlag(authUser.country)} ` : ''}{playerName}
+                <span className="profile-display-name" style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                  {authUser?.country && <CountryFlag code={authUser.country} size="md" />}
+                  <span>{playerName}</span>
                 </span>
                 <span className="profile-rank-pill">
                   <img
@@ -413,29 +417,36 @@ export const ProfileScreen: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px', borderTop: '1px solid rgba(18, 48, 58, 0.08)' }}>
               <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>⚙️ Settings &amp; Privacy</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>🌍 Country</span>
-                <select
+                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>Country</span>
+                <button
+                  type="button"
                   aria-label="Country"
-                  value={authUser?.country || detectDefaultCountry()}
-                  onChange={(e) => onChangeCountry?.(e.target.value)}
+                  onClick={() => setShowCountryPicker(true)}
                   style={{
                     flex: '1 1 170px',
-                    maxWidth: '220px',
-                    padding: '7px 10px',
+                    maxWidth: '230px',
+                    padding: '7px 11px',
                     borderRadius: '10px',
                     border: '1.5px solid #D9C9A5',
                     background: '#FFFDF7',
                     fontWeight: 700,
                     fontSize: '0.8rem',
                     color: 'var(--ink-dark)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    cursor: 'pointer',
                   }}
                 >
-                  {COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                    <CountryFlag code={authUser?.country || detectDefaultCountry()} size="sm" />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {getCountryName(authUser?.country || detectDefaultCountry())}
+                    </span>
+                  </span>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#0B7A5C', flexShrink: 0 }}>Change</span>
+                </button>
               </div>
               <div className="profile-settings-grid">
                 <div className="profile-toggle-row">
@@ -713,6 +724,16 @@ export const ProfileScreen: React.FC<{
           currentAvatar={authUser?.avatarUrl ?? null}
           onSelect={(url) => void handleSelectAvatar(url)}
           onClose={() => setShowAvatarPicker(false)}
+        />
+      )}
+      {showCountryPicker && (
+        <CountryPickerModal
+          selectedCode={authUser?.country || detectDefaultCountry()}
+          onSelect={(code) => {
+            onChangeCountry?.(code);
+            setShowCountryPicker(false);
+          }}
+          onClose={() => setShowCountryPicker(false)}
         />
       )}
       {showPrivacyModal && <PrivacyPolicyModal onClose={() => setShowPrivacyModal(false)} />}

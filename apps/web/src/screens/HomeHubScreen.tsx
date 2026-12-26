@@ -2,7 +2,9 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
 import { AboutUsContent } from '../components/AboutUsModal';
-import { COUNTRIES, detectDefaultCountry } from '../engine/countries';
+import { CountryFlag } from '../components/CountryFlag';
+import { CountryPickerModal } from '../components/CountryPickerModal';
+import { detectDefaultCountry, getCountryName } from '../engine/countries';
 import type { IncomingRoomInvite } from '../engine/invites';
 import {
   xpNeededForLevel,
@@ -82,6 +84,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCountryPicker, setShowCountryPicker] = useState(false);
   const [showAboutUs, setShowAboutUs] = useState(false);
   const [tipBanner, setTipBanner] = useState<string | null>(null);
 
@@ -656,12 +659,15 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             </h3>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontWeight: 700, fontSize: '0.9rem', flexShrink: 0 }}>Country</span>
-              <select
+              <button
+                type="button"
                 aria-label="Country"
-                value={country || detectDefaultCountry()}
-                onChange={(e) => onChangeCountry?.(e.target.value)}
+                onClick={() => {
+                  setShowSettings(false);
+                  setShowCountryPicker(true);
+                }}
                 style={{
-                  maxWidth: '190px',
+                  maxWidth: '195px',
                   width: '100%',
                   padding: '6px 10px',
                   borderRadius: '10px',
@@ -670,14 +676,21 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
                   fontWeight: 700,
                   fontSize: '0.8rem',
                   color: 'var(--ink-dark)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  cursor: 'pointer',
                 }}
               >
-                {COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.flag} {c.name}
-                  </option>
-                ))}
-              </select>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                  <CountryFlag code={country || detectDefaultCountry()} size="sm" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {getCountryName(country || detectDefaultCountry())}
+                  </span>
+                </span>
+                <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#0B7A5C', flexShrink: 0 }}>▾</span>
+              </button>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Sound Effects</span>
@@ -747,6 +760,16 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
         <HubDialog label="About Us" close={() => setShowAboutUs(false)}>
           <AboutUsContent onClose={() => setShowAboutUs(false)} />
         </HubDialog>
+      )}
+      {showCountryPicker && (
+        <CountryPickerModal
+          selectedCode={country || detectDefaultCountry()}
+          onSelect={(code) => {
+            onChangeCountry?.(code);
+            setShowCountryPicker(false);
+          }}
+          onClose={() => setShowCountryPicker(false)}
+        />
       )}
     </>
   );

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { CountryFlag } from './CountryFlag';
 import { getDefaultApiBase } from '../engine/apiConfig';
-import { getCountryFlag } from '../engine/countries';
 import { getCurrentRank, getRankThumbUrl } from '../engine/ranks';
 
 interface LeaderboardEntry {
@@ -241,8 +241,9 @@ export const LeaderboardPanel: React.FC<{
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                      <span style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--ink-dark)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {p.country ? `${getCountryFlag(p.country)} ` : ''}{p.username}{isMe ? ' (You)' : ''}
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 800, fontSize: '0.84rem', color: 'var(--ink-dark)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {p.country && <CountryFlag code={p.country} size="sm" />}
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.username}{isMe ? ' (You)' : ''}</span>
                       </span>
                       {p.playerUid && (
                         <span style={{ fontSize: '0.64rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.12)', padding: '1px 6px', borderRadius: '6px', flexShrink: 0 }}>
@@ -280,9 +281,10 @@ export const LeaderboardPanel: React.FC<{
             fontSize: '0.82rem',
           }}
         >
-          <span>
-            Your Global Rank: <strong>#{myRank.rank}</strong> &bull; {myRank.country ? `${getCountryFlag(myRank.country)} ` : ''}{myRank.username}
-            {myRank.playerUid ? ` (#${myRank.playerUid})` : ''}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span>Your Global Rank: <strong>#{myRank.rank}</strong> &bull;</span>
+            {myRank.country && <CountryFlag code={myRank.country} size="xs" />}
+            <span>{myRank.username}{myRank.playerUid ? ` (#${myRank.playerUid})` : ''}</span>
           </span>
           <span style={{ color: '#A7F3D0' }}>
             Lv.{myRank.level} &bull; {myRank.xp.toLocaleString()} XP

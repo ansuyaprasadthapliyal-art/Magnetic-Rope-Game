@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { AvatarPickerModal } from './AvatarPickerModal';
-import { COUNTRIES, PRESET_AVATARS, detectDefaultCountry } from '../engine/countries';
+import { CountryFlag } from './CountryFlag';
+import { CountryPickerModal } from './CountryPickerModal';
+import { PRESET_AVATARS, detectDefaultCountry, getCountryName } from '../engine/countries';
 
 interface AuthGateModalProps {
   mode: 'GOOGLE_SIGNIN' | 'NAME_SETUP';
@@ -36,6 +38,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   const [avatarUrl, setAvatarUrl] = useState(initialAvatar || PRESET_AVATARS[0]);
   const [country, setCountry] = useState(initialCountry || detectDefaultCountry());
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
 
   const canSubmit = !busy && name.trim().length >= 2 && country.length === 2;
 
@@ -162,10 +165,10 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
           >
             Country * (shown on Leaderboard)
           </label>
-          <select
+          <button
             id="setup-player-country"
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
+            type="button"
+            onClick={() => setCountryPickerOpen(true)}
             style={{
               width: '100%',
               background: '#fffaf2',
@@ -176,15 +179,18 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
               fontSize: '0.9rem',
               color: 'var(--ink-dark)',
               boxSizing: 'border-box',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
             }}
           >
-            <option value="">Select your country...</option>
-            {COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.flag} {c.name}
-              </option>
-            ))}
-          </select>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <CountryFlag code={country} size="sm" />
+              <span>{country ? getCountryName(country) : 'Select your country...'}</span>
+            </span>
+            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#0B7A5C' }}>Change ▾</span>
+          </button>
         </div>
 
         <button
@@ -234,6 +240,16 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
             setPickerOpen(false);
           }}
           onClose={() => setPickerOpen(false)}
+        />
+      )}
+      {countryPickerOpen && (
+        <CountryPickerModal
+          selectedCode={country}
+          onSelect={(code) => {
+            setCountry(code);
+            setCountryPickerOpen(false);
+          }}
+          onClose={() => setCountryPickerOpen(false)}
         />
       )}
     </div>

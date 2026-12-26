@@ -971,3 +971,16 @@ Browser test: `npm run build`, `npx playwright install chromium`, then `npm --wo
 - **20 Preset Avatars + Custom Photo Upload:** Converted all 20 avatars from `EBOOK/assets/avatars` to WebP (`apps/web/public/assets/avatars/avatar-01.webp..avatar-20.webp`, `150 KB` total) and built `AvatarPickerModal.tsx` (4×5 grid + Upload Photo compressed to `128×128` WebP).
 - **Country Flags:** Added `country` column (`VARCHAR(2)`) in `player-uid.ts`, updated Worker routes (`auth`, `leaderboard`, `players`, `friends`, `invites`, `progression`, `matchmaking`, `rooms`), bumped caches (`leaderboard:top100:v5`, `search:players:v11`, `mrg_lb_cache_v2`), added Country dropdowns to Welcome Setup, Settings (`HomeHubScreen.tsx`), and Profile (`ProfileScreen.tsx`), and rendered flags in front of names on Leaderboard, Friends, Search, and Profile.
 - **Verification & Deploy:** `@mrg/cf-ws` typecheck & deploy (`ab7d4876-175e-4435-a8b9-9ad927796dd6`), `@mrg/web` typecheck, tests (`10/10` files, `108/108` tests), build & Pages deploy (`https://d88e98c9.magnetic-rope-game.pages.dev`).
+
+
+---
+
+## Crisp Flag Images, 195+ Countries Picker & Level-Scaled Daily Tasks (December 27, 2026)
+- **Fixed Windows `IN` Emoji Fallback:** Added `CountryFlag.tsx` rendering rounded PNG flags from `flagcdn.com` with 2× Retina `srcSet` (0 Worker requests) and graceful pill fallback for `GL` / offline. Replaced Unicode flag emojis in `LeaderboardPanel.tsx`, `FriendsPanel.tsx`, `ProfileScreen.tsx`, `HomeHubScreen.tsx`, and `AuthGateModal.tsx`.
+- **195+ ISO Countries + Searchable Picker:** Expanded `apps/web/src/engine/countries.ts` to the full ISO 3166-1 country list and built `CountryPickerModal.tsx` with instant search and popular countries pinned at the top.
+- **Level-Scaled Daily Tasks (`packages/shared/src/progression.ts`, `SoloScreen.tsx`):**
+  - Added 4 tiers: **Rookie** (Lv. 1–4), **Challenger** (Lv. 5–14), **Master** (Lv. 15–34), **Legend** (Lv. 35+) with harder targets and scaled rewards (up to `10L Gold` / `15K Diamonds` / `+600 XP`).
+  - Guaranteed **3 distinct task metrics** per day (no duplicate `Win 1` + `Win 2`).
+  - Raised `sanitizeTask` `rewardGold` cap from `100_000` → `2_000_000`.
+  - Added tier badge + compact currency formatting (`1.2L`, `50K`, `1.5K`) on Daily Tasks & 7-Day Streak chips.
+- **Verification & Deploy:** `@mrg/shared` build, `@mrg/web` typecheck, tests (`10/10` files, `108/108` tests), build & Pages deploy.

@@ -9,7 +9,7 @@ import {
   sendFriendRequest,
   type PlayerSummary,
 } from '../engine/friends';
-import { getCountryFlag } from '../engine/countries';
+import { CountryFlag } from '../components/CountryFlag';
 import { getCurrentRank, getRankThumbUrl } from '../engine/ranks';
 import { xpNeededForLevel } from '../engine/progression';
 
@@ -199,6 +199,9 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, flexWrap: 'wrap' }}>
             <span
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
                 fontSize: '0.84rem',
                 fontWeight: 800,
                 color: 'var(--ink-dark)',
@@ -207,7 +210,8 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                 textOverflow: 'ellipsis',
               }}
             >
-              {p.country ? `${getCountryFlag(p.country)} ` : ''}{p.username}
+              {p.country && <CountryFlag code={p.country} size="xs" />}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.username}</span>
             </span>
             {p.playerUid && (
               <span style={{ fontSize: '0.64rem', fontWeight: 800, color: '#0B7A5C', background: 'rgba(22,199,132,0.14)', padding: '1px 6px', borderRadius: '6px', flexShrink: 0 }}>
