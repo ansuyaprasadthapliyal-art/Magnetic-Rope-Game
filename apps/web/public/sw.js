@@ -1,16 +1,12 @@
-const SHELL_CACHE = 'mrg-shell-v8';
-const RUNTIME_CACHE = 'mrg-runtime-v8';
+importScripts('/sw-shell.js');
+const SHELL_CACHE = `mrg-shell-v9-${self.MRG_SHELL.version}`;
+const RUNTIME_CACHE = `mrg-runtime-v9-${self.MRG_SHELL.version}`;
 const VALID_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
 const MAX_RUNTIME_ENTRIES = 80;
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.webmanifest',
-  '/logo.png',
-  '/loader-logo.jpg',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/apple-touch-icon.png',
+  ...self.MRG_SHELL.assets,
 ];
 
 self.addEventListener('install', (event) => {
@@ -23,7 +19,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => !VALID_CACHES.has(key)).map((key) => caches.delete(key)));
+      const previousShell = keys.filter(key => key.startsWith('mrg-shell-') && key !== SHELL_CACHE).at(-1);
+      await Promise.all(keys.filter((key) => key.startsWith('mrg-') && !VALID_CACHES.has(key) && key !== previousShell).map((key) => caches.delete(key)));
       await self.clients.claim();
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clients) {
@@ -76,15 +73,10 @@ self.addEventListener('fetch', (event) => {
   // Network-first for HTML navigations so online users get fresh builds while offline Pass & Play works 100%
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
+      fetch(request).catch(async () => {
+        const shell = await caches.open(SHELL_CACHE);
+        return shell.match('/index.html');
+      })
     );
     return;
   }
@@ -92,22 +84,24 @@ self.addEventListener('fetch', (event) => {
   // Cache-first for immutable hashed Vite /assets/* bundles and static icons/images
   if (!shouldRuntimeCache(url)) return;
   event.respondWith(
-    caches.match(request).then((cached) => {
+    (async () => {
+      const shell = await caches.open(SHELL_CACHE);
+      const runtime = await caches.open(RUNTIME_CACHE);
+      // Only hashed chunks may come from the previous shell. Named artwork must use the current build.
+      const cached = await shell.match(request) ?? await runtime.match(request) ??
+        (isCoreShellAsset(url) ? await caches.match(request) : undefined);
       if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response && response.ok && response.type === 'basic') {
-          const copy = response.clone();
-          if (isCoreShellAsset(url)) {
-            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
-          } else {
-            caches.open(RUNTIME_CACHE).then(async (cache) => {
-              await cache.put(request, copy);
-              await trimRuntimeCache(cache);
-            });
-          }
+      const response = await fetch(request);
+      if (response && response.ok && response.type === 'basic') {
+        const cache = isCoreShellAsset(url) ? shell : runtime;
+        try {
+          await cache.put(request, response.clone());
+          if (cache === runtime) await trimRuntimeCache(runtime);
+        } catch {
+          // A full or unavailable cache must not prevent an online response.
         }
-        return response;
-      });
-    })
+      }
+      return response;
+    })()
   );
 });

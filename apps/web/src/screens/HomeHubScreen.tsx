@@ -18,7 +18,7 @@ interface HomeHubScreenProps {
   onChangeRopeSize: (size: RopeSize) => void;
   onChangeTurnTimer: (sec: number) => void;
   onOpenOfflineSetup: () => void;
-  onQuickStartPassAndPlay: () => void;
+  onlineReady: boolean;
   onStartQuickMatch: (ranked: boolean) => void;
   onCreatePrivateRoom: () => void;
   onJoinRoomCode: (code: string) => void;
@@ -38,7 +38,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   avatarUrl,
   progression,
   onOpenOfflineSetup,
-  onQuickStartPassAndPlay,
+  onlineReady,
   onStartQuickMatch,
   onCreatePrivateRoom,
   onJoinRoomCode,
@@ -171,7 +171,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             aria-label="Play Online — Challenge players worldwide"
             onClick={() => onStartQuickMatch(false)}
           >
-            <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" loading="eager" decoding="async" />
+            {onlineReady ? <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE" loading="eager" decoding="async" /> : <span className="hub-online-text">PLAY ONLINE<small>Sign in or reconnect to play</small></span>}
           </button>
         </section>
 
@@ -360,7 +360,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
               aria-label="Play Online — Challenge players worldwide"
               onClick={() => onStartQuickMatch(false)}
             >
-              <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE — Challenge players worldwide" loading="eager" decoding="async" />
+              {onlineReady ? <img src="/assets/play-online-btn.webp" alt="PLAY ONLINE" loading="eager" decoding="async" /> : <span className="hub-online-text">PLAY ONLINE<small>Sign in or reconnect to play</small></span>}
             </button>
 
             <div className="hub-tiles">

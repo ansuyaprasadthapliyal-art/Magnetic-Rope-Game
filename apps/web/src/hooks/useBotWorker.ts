@@ -20,6 +20,7 @@ export interface UseBotWorkerOptions {
   juiceRef: MutableRefObject<JuiceAnimator>;
   botDifficulty: BotDifficulty;
   resetSeq?: number;
+  paused?: boolean;
 }
 
 /**
@@ -36,6 +37,7 @@ export function useBotWorker({
   juiceRef,
   botDifficulty,
   resetSeq = 0,
+  paused = false,
 }: UseBotWorkerOptions): void {
   const botWorkerRef = useRef<Worker | null>(null);
   const botRequestSeqRef = useRef(0);
@@ -76,6 +78,7 @@ export function useBotWorker({
     };
 
     worker.onerror = () => {
+      if (botWorkerRef.current !== worker) return;
       const hadPending = botRequestKeyRef.current !== null;
       botRequestKeyRef.current = null;
       botRequestSeqRef.current += 1;
@@ -98,17 +101,16 @@ export function useBotWorker({
     return worker;
   }, [engineRef, executeOfflinePlacementRef]);
 
-  useEffect(() => {
-    const worker = spawnBotWorker();
-    return () => {
-      if (worker) worker.terminate();
-      if (botWorkerRef.current === worker) botWorkerRef.current = null;
-      if (botRequestTimerRef.current !== null) {
-        window.clearTimeout(botRequestTimerRef.current);
-        botRequestTimerRef.current = null;
-      }
-    };
-  }, [spawnBotWorker]);
+  useEffect(() => () => {
+    botWorkerRef.current?.terminate();
+    botWorkerRef.current = null;
+    if (botRequestTimerRef.current !== null) {
+      window.clearTimeout(botRequestTimerRef.current);
+      botRequestTimerRef.current = null;
+    }
+    botRequestKeyRef.current = null;
+    botRequestSeqRef.current += 1;
+  }, []);
 
   // Reset in-flight bot request tracking whenever a new offline match or rematch starts.
   useEffect(() => {
@@ -118,7 +120,12 @@ export function useBotWorker({
       window.clearTimeout(botRequestTimerRef.current);
       botRequestTimerRef.current = null;
     }
-  }, [engine, resetSeq]);
+    const worker = botWorkerRef.current;
+    if (worker) {
+      botWorkerRef.current = null;
+      worker.terminate();
+    }
+  }, [engine, resetSeq, inMatchMode, paused]);
 
   // AI bot turn execution
   const botTurnNumber = engine?.world.turnNumber ?? -1;
@@ -128,6 +135,7 @@ export function useBotWorker({
 
   useEffect(() => {
     if (
+      paused ||
       inMatchMode !== 'OFFLINE' ||
       !engine ||
       engine.phase !== 'PLAYING' ||
@@ -194,6 +202,8 @@ export function useBotWorker({
     return () => window.clearTimeout(timer);
   }, [
     inMatchMode,
+    paused,
+    resetSeq,
     engine,
     engineRef,
     executeOfflinePlacementRef,

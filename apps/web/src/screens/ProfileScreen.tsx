@@ -377,10 +377,10 @@ export const ProfileScreen: React.FC<{
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Background music preference (coming soon)"
-                    aria-checked={profileExtras.musicEnabled}
-                    className={`profile-switch ${profileExtras.musicEnabled ? 'is-on' : ''}`}
-                    onClick={() => onUpdateExtras({ musicEnabled: !profileExtras.musicEnabled })}
+                    aria-label="Background music (coming soon)"
+                    disabled
+                    aria-checked={false}
+                    className="profile-switch"
                   >
                     <span className="profile-switch-knob" />
                   </button>
@@ -399,14 +399,14 @@ export const ProfileScreen: React.FC<{
                   </button>
                 </div>
                 <div className="profile-toggle-row">
-                  <span>🌐 Public Profile</span>
+                  <span>🌐 Public Profile <small>(Unavailable)</small></span>
                   <button
                     type="button"
                     role="switch"
                     aria-label="Public profile visibility"
-                    aria-checked={profileExtras.publicProfile}
-                    className={`profile-switch ${profileExtras.publicProfile ? 'is-on' : ''}`}
-                    onClick={() => onUpdateExtras({ publicProfile: !profileExtras.publicProfile })}
+                    disabled
+                    aria-checked={false}
+                    className="profile-switch"
                   >
                     <span className="profile-switch-knob" />
                   </button>
@@ -721,7 +721,7 @@ export const ProfileScreen: React.FC<{
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                     <span style={{ fontSize: '0.68rem', color: '#7F1D1D', fontWeight: 600 }}>
-                      Clears local device data &amp; signs out (remote account is kept).
+                      Resets this game on this device and signs out. Your remote account is kept.
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <button

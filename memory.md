@@ -843,3 +843,27 @@
 5. **Reduced Motion (`apps/web/src/styles/01-base-nav.css`):** Added `@media (prefers-reduced-motion: reduce)` rule dampening decorative CSS animations/transitions.
 - **Verification & Deploy:** `@mrg/web` typecheck, tests (`102/102`), build (`dist/assets/index-CkwDCHsT.js`, `index-DSMvuTgI.css`) PASS. Deployed to `https://be22c0f1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
 - **Next:** Live 2-device Google-signed-in QA (direct invites, private room sync, reconnect mid-turn, matchmaking cancel, emotes) & merge PR #1 on GitHub if desired.
+
+---
+
+PR 1 follow-up: regression coverage and remaining review fixes
+
+Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:
+
+| Review item | Result |
+|---|---|
+| Mobile invites | Kept existing mobile notification opener; checked on all four viewports. Real signed-in accept/decline remains staging QA. |
+| Guest status | Sidebar requires a successful health response and signed-in session for Live; guest CTA no longer displays an unconditional Online badge. |
+| Settings | Kept Haptics and accessible labels. Disabled unimplemented Music and Public Profile switches while retaining stored preferences. |
+| Local progress reset | Removes only the game's progression, extras and skins on explicit confirmation; existing logout removes the session. No remote deletion. |
+| Local setup | Preserved the owner's identical setup flow; checked 2-player and 6-player starts. |
+| Rope draw | Preserved pointer cancel and Escape; regression checks interrupt a stroke and confirm it is not submitted. |
+| Restart and bot | Reset timer, draw and canvas transient state; terminate stale workers on pause/reset/exit. Tested restart while bot request is pending and watchdog fallback. |
+| Variants | Preserved per-match variant reset; added a unit test. |
+| Offline | Build emits a versioned shell list with all compiled chunks and required static assets; optional files have their own bounded versioned cache. Tested install and offline reload. |
+| HUD | Preserved the relocated draw control, artwork and layout; tested 1366x768, 390x844, 320x640 and 844x390 with 6 players. |
+| Tutorial/reward | First turn explains snap penalty; preserved tension shapes and reward progress copy. |
+| Accessibility | Focusable keyboard aim (arrows, Shift fine movement, Enter, Escape), placement announcements, reduced-motion startup and rank reveal. |
+| Browser regression | Added a repeatable production-browser smoke suite with isolated guest data, no external requests, and a stalled worker test double. |
+
+Browser test: `npm run build`, `npx playwright install chromium`, then `npm --workspace @mrg/web run test:browser`. A local Chromium binary can be supplied with `MRG_TEST_CHROMIUM`. The runner starts and stops its own localhost preview. No account credentials or live services are needed. Real two-device multiplayer, physical touch/haptics and signed-in invitation acceptance remain staging checks, not completed tests.
