@@ -229,6 +229,28 @@ export const App: React.FC = () => {
 
   }, []);
 
+  // Refresh cached Google profile from /v1/me so 8-digit playerUid & avatar stay current without forcing re-login.
+  useEffect(() => {
+    const client = remoteClientRef.current;
+    const token = client?.sessionToken;
+    if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
+    if (authUser.playerUid) return;
+    let cancelled = false;
+    void fetch(`${getDefaultApiBase()}/v1/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: AuthUserProfile } | null) => {
+        if (cancelled || !data?.user?.playerUid) return;
+        setAuthUser((prev) => (prev ? { ...prev, ...data.user } : data.user!));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.id, authUser?.provider, authUser?.playerUid]);
+
   useEffect(() => {
     const controller = new AbortController();
     let request: AbortController | undefined;

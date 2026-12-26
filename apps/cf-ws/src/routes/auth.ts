@@ -166,9 +166,9 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
       ? JSON.parse(raw)
       : { id: claims.sub, playerUid: null, username: claims.username, avatarUrl: null, mmr: 1000, wins: 0, losses: 0 };
 
-    if (!profile.playerUid && claims.provider === 'GOOGLE' && deps.sql) {
+    if (claims.provider === 'GOOGLE' && deps.sql) {
       const uid = await ensureUserPlayerUid(deps.sql, claims.sub);
-      if (uid) {
+      if (uid && profile.playerUid !== uid) {
         profile.playerUid = uid;
         await deps.store.set(`user:profile:${claims.sub}`, JSON.stringify(profile), 86400 * 30);
       }
