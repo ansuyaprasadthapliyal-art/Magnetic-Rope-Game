@@ -211,6 +211,15 @@ export const App: React.FC = () => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [activeTab]);
 
+  // Idle-prefetch Ranking & Profile chunks so the very first tab click opens instantaneously.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./components/RankLadderScreen');
+      void import('./screens/TabScreens');
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   if (!remoteClientRef.current) {
     remoteClientRef.current = new RemoteMatchClient(getDefaultApiBase());
   }

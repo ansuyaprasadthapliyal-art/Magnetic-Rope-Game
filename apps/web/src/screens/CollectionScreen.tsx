@@ -3,6 +3,7 @@ import type { SurfaceTheme } from '@mrg/physics';
 import {
   MAGNET_SKINS,
   MAGNET_SKIN_CATEGORIES,
+  formatCompactCurrency,
   type MagnetSkinCategory,
   type MagnetSkinId,
 } from '../engine/magnetSkins';
@@ -148,11 +149,11 @@ export const CollectionScreen: React.FC<{
                     Unlock{' '}
                     {skin.costGold > 0 ? (
                       <>
-                        <img src="/icons/coin.svg" alt="" width={14} height={14} className="coin-ic" /> {skin.costGold}
+                        <img src="/icons/coin.svg" alt="" width={14} height={14} className="coin-ic" /> {formatCompactCurrency(skin.costGold)}
                       </>
                     ) : skin.costDiamonds > 0 ? (
                       <>
-                        <img src="/icons/diamond.svg" alt="" width={14} height={14} className="gem-ic" /> {skin.costDiamonds}
+                        <img src="/icons/diamond.svg" alt="" width={14} height={14} className="gem-ic" /> {formatCompactCurrency(skin.costDiamonds)}
                       </>
                     ) : (
                       'Free'

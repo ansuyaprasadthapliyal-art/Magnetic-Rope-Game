@@ -63,25 +63,25 @@ export interface ProgressionGrant {
   diamonds: number;
 }
 
-export const PROGRESSION_STARTING_GOLD = 250;
-export const PROGRESSION_STARTING_DIAMONDS = 25;
+export const PROGRESSION_STARTING_GOLD = 50_000;
+export const PROGRESSION_STARTING_DIAMONDS = 500;
 export const PROGRESSION_MAX_LEVEL = 999;
-export const PROGRESSION_MAX_CURRENCY = 1_000_000_000;
+export const PROGRESSION_MAX_CURRENCY = 2_000_000_000;
 export const PROGRESSION_MAX_COUNTER = 10_000_000;
 
-export const MATCH_WIN_REWARDS: ProgressionGrant = { xp: 120, gold: 150, diamonds: 10 };
-export const MATCH_LOSS_REWARDS: ProgressionGrant = { xp: 40, gold: 50, diamonds: 0 };
+export const MATCH_WIN_REWARDS: ProgressionGrant = { xp: 120, gold: 25_000, diamonds: 250 };
+export const MATCH_LOSS_REWARDS: ProgressionGrant = { xp: 35, gold: 5_000, diamonds: 0 };
 export const DAILY_LOGIN_XP = 60;
-export const DAILY_CHALLENGE_REWARDS: ProgressionGrant = { xp: 300, gold: 500, diamonds: 50 };
+export const DAILY_CHALLENGE_REWARDS: ProgressionGrant = { xp: 300, gold: 100_000, diamonds: 2_500 };
 
 export const LOGIN_REWARDS_7DAY = [
-  { day: 1, gold: 100, diamonds: 0 },
-  { day: 2, gold: 150, diamonds: 5 },
-  { day: 3, gold: 200, diamonds: 10 },
-  { day: 4, gold: 250, diamonds: 15 },
-  { day: 5, gold: 350, diamonds: 20 },
-  { day: 6, gold: 500, diamonds: 30 },
-  { day: 7, gold: 1000, diamonds: 75 },
+  { day: 1, gold: 25_000, diamonds: 0 },
+  { day: 2, gold: 50_000, diamonds: 250 },
+  { day: 3, gold: 75_000, diamonds: 500 },
+  { day: 4, gold: 100_000, diamonds: 750 },
+  { day: 5, gold: 150_000, diamonds: 1_200 },
+  { day: 6, gold: 250_000, diamonds: 2_000 },
+  { day: 7, gold: 500_000, diamonds: 5_000 },
 ];
 
 const DAILY_TASK_METRICS: DailyTaskMetric[] = [
@@ -126,48 +126,48 @@ export function buildDailyScheduleForDate(dateKey: string): {
       title: 'Play 2 Matches',
       metric: 'GAMES_PLAYED',
       target: 2,
-      rewardGold: 150,
-      rewardDiamonds: 10,
+      rewardGold: 30_000,
+      rewardDiamonds: 500,
       rewardXp: 90,
     },
     {
       title: 'Win 1 Match',
       metric: 'GAMES_WON',
       target: 1,
-      rewardGold: 200,
-      rewardDiamonds: 15,
+      rewardGold: 50_000,
+      rewardDiamonds: 750,
       rewardXp: 120,
     },
     {
       title: 'Clean Placement (Zero-Snap Win)',
       metric: 'ZERO_SNAP_WIN',
       target: 1,
-      rewardGold: 300,
-      rewardDiamonds: 25,
+      rewardGold: 100_000,
+      rewardDiamonds: 1_500,
       rewardXp: 160,
     },
     {
       title: 'Play 1 Online / Private Match',
       metric: 'ONLINE_GAMES',
       target: 1,
-      rewardGold: 220,
-      rewardDiamonds: 20,
+      rewardGold: 75_000,
+      rewardDiamonds: 1_000,
       rewardXp: 130,
     },
     {
       title: 'Play 5 Matches',
       metric: 'GAMES_PLAYED',
       target: 5,
-      rewardGold: 350,
-      rewardDiamonds: 25,
+      rewardGold: 150_000,
+      rewardDiamonds: 2_000,
       rewardXp: 200,
     },
     {
       title: 'Win 2 Matches',
       metric: 'GAMES_WON',
       target: 2,
-      rewardGold: 320,
-      rewardDiamonds: 25,
+      rewardGold: 120_000,
+      rewardDiamonds: 1_500,
       rewardXp: 180,
     },
   ];

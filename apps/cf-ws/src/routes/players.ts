@@ -19,6 +19,8 @@ export interface PlayerSearchRow {
 }
 
 const SEARCH_CACHE_TTL_SEC = 15;
+const SEARCH_MEM_TTL_MS = 15_000;
+const searchMemCache = new Map<string, { data: PlayerSearchRow[]; expiresAt: number }>();
 
 export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/v1/players/search', async (c) => {
@@ -46,11 +48,19 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
     let players: PlayerSearchRow[] | null = null;
     let fromCache = false;
 
+    // 0. Fast in-Worker RAM cache (~0ms)
+    const memHit = searchMemCache.get(cacheKey);
+    if (memHit && memHit.expiresAt > Date.now()) {
+      players = memHit.data;
+      fromCache = true;
+    }
+
     // 1. Short-TTL Upstash Redis cache protects Neon free tier from typing bursts.
-    try {
+    if (!players) try {
       const cachedRaw = await deps.store.get(cacheKey);
       if (cachedRaw) {
         players = JSON.parse(cachedRaw) as PlayerSearchRow[];
+        searchMemCache.set(cacheKey, { data: players, expiresAt: Date.now() + SEARCH_MEM_TTL_MS });
         fromCache = true;
       }
     } catch {
@@ -212,6 +222,11 @@ export function registerWorkerPlayerRoutes(app: Hono<{ Bindings: Env }>): void {
           })
         );
 
+        searchMemCache.set(cacheKey, { data: players, expiresAt: Date.now() + SEARCH_MEM_TTL_MS });
+        if (searchMemCache.size > 200) {
+          const oldest = searchMemCache.keys().next().value;
+          if (oldest) searchMemCache.delete(oldest);
+        }
         try {
           await deps.store.set(cacheKey, JSON.stringify(players), SEARCH_CACHE_TTL_SEC);
         } catch {

@@ -908,6 +908,21 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## Lakhs & Crores Economy Overhaul + Search/Chunk Speed Pack (December 26, 2026)
+- **Economy Rebalance (`packages/shared/src/progression.ts`):**
+  - Fresh players start at `Lv. 1`, **`0 XP`**, `50,000 Gold`, `500 Diamonds` (`PROGRESSION_MAX_CURRENCY = 2B`).
+  - Match Win: **`+120 XP / +25,000 Gold / +250 Diamonds`**; Match Loss: **`+35 XP / +5,000 Gold / +0 Diamonds`**.
+  - Daily Challenge: **`+300 XP / +1,00,000 Gold / +2,500 Diamonds`**; Daily Tasks: `30K–1.5L Gold` & `500–2,000 Diamonds`; 7-Day Login: `25K → 5L Gold` & `0 → 5,000 Diamonds`.
+- **42 Magnet Skins Re-priced (`apps/web/src/engine/magnetSkins.ts`, `apps/web/src/screens/CollectionScreen.tsx`):**
+  - Added `formatCompactCurrency()` (`15K`, `2.5L`, `50L`, `1 Cr`, `5 Cr`).
+  - Tiers range from `2.5L–5L Gold` (Core/Entry) up to **`1 Cr–5 Cr Gold` & `1.5L–5L Diamonds`** (Mythic Endgame).
+- **Speed Pack (`apps/cf-ws/src/routes/players.ts`, `apps/web/src/App.tsx`):**
+  - Added 15s in-Worker RAM cache (`searchMemCache`) for repeat player searches.
+  - Added idle prefetch (`1.8s` after load) for `RankLadderScreen` and `TabScreens` chunks so the first tap on Ranking / Profile opens instantaneously.
+- **Verification & Deploy:** `@mrg/shared` build, `@mrg/cf-ws` typecheck & deploy (`657efa39-d83e-490c-9828-0c9738b6729b`), `@mrg/web` typecheck, tests (`108/108`), build & Pages deploy (`https://f806909c.magnetic-rope-game.pages.dev`).
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:
