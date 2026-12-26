@@ -223,28 +223,43 @@ export const ProfileScreen: React.FC<{
                   />
                   Lv. {progression.level} {rankInfo.current.name}
                 </span>
-                {authUser?.playerUid && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(authUser.playerUid!).catch(() => {});
-                      setUidCopied(true);
-                      window.setTimeout(() => setUidCopied(false), 1800);
-                    }}
-                    title="Copy 8-digit Player UID"
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      color: '#0B7A5C',
-                      background: 'rgba(22, 199, 132, 0.14)',
-                      border: '1px solid rgba(22, 199, 132, 0.4)',
-                      borderRadius: '999px',
-                      padding: '2px 8px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {uidCopied ? 'UID Copied ✓' : `UID: ${authUser.playerUid}`}
-                  </button>
+                {authUser?.provider === 'GOOGLE' && (
+                  authUser.playerUid ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(authUser.playerUid!).catch(() => {});
+                        setUidCopied(true);
+                        window.setTimeout(() => setUidCopied(false), 1800);
+                      }}
+                      title="Copy 8-digit Player UID"
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        color: '#0B7A5C',
+                        background: 'rgba(22, 199, 132, 0.14)',
+                        border: '1px solid rgba(22, 199, 132, 0.4)',
+                        borderRadius: '999px',
+                        padding: '2px 8px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {uidCopied ? 'UID Copied ✓' : `UID: ${authUser.playerUid}`}
+                    </button>
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: '0.66rem',
+                        fontWeight: 700,
+                        color: 'var(--ink-muted)',
+                        background: 'rgba(11, 74, 62, 0.08)',
+                        borderRadius: '999px',
+                        padding: '2px 8px',
+                      }}
+                    >
+                      UID: Syncing…
+                    </span>
+                  )
                 )}
               </div>
               <div className="profile-xp-bar-row">

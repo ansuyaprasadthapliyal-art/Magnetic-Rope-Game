@@ -234,22 +234,38 @@ export const App: React.FC = () => {
     const client = remoteClientRef.current;
     const token = client?.sessionToken;
     if (!authUser || authUser.provider !== 'GOOGLE' || !token) return;
-    if (authUser.playerUid) return;
+    if (authUser.playerUid && authUser.avatarUrl) return;
     let cancelled = false;
     void fetch(`${getDefaultApiBase()}/v1/me`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (res.status === 401 && !cancelled) {
+          setStatusBanner('Session expired — please sign in again to load your UID & leaderboard.');
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { user?: AuthUserProfile } | null) => {
-        if (cancelled || !data?.user?.playerUid) return;
-        setAuthUser((prev) => (prev ? { ...prev, ...data.user } : data.user!));
+        if (cancelled || !data?.user) return;
+        setAuthUser((prev) => {
+          const next = prev ? { ...prev, ...data.user } : data.user!;
+          try {
+            const raw = localStorage.getItem('mrg_auth_session');
+            if (raw) {
+              const parsed = JSON.parse(raw) as { token?: string; user?: AuthUserProfile };
+              localStorage.setItem('mrg_auth_session', JSON.stringify({ ...parsed, user: next }));
+            }
+          } catch {}
+          return next;
+        });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [authUser?.id, authUser?.provider, authUser?.playerUid]);
+  }, [authUser?.id, authUser?.provider, authUser?.playerUid, authUser?.avatarUrl]);
 
   // Sync local progression (level, xp, wins, gamesPlayed) to Worker/Postgres so Leaderboard & Search stay live.
   useEffect(() => {

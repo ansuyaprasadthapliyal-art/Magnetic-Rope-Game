@@ -26,9 +26,11 @@ export const LeaderboardPanel: React.FC<{
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setError(null);
@@ -40,6 +42,7 @@ export const LeaderboardPanel: React.FC<{
         const res = await fetch(url, {
           headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {},
           signal: controller.signal,
+          cache: 'no-store',
         });
         if (!res.ok) throw new Error(`HTTP_${res.status}`);
         const data = (await res.json()) as {
@@ -51,18 +54,23 @@ export const LeaderboardPanel: React.FC<{
         setMyRank(data.myRank ?? null);
         setTotalPlayers(typeof data.totalPlayers === 'number' ? data.totalPlayers : 0);
       } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        setError('Leaderboard is temporarily unavailable. Please try again.');
+        if ((err as { name?: string })?.name === 'AbortError') {
+          setError('Connection timed out. Tap Retry.');
+          return;
+        }
+        setError('Leaderboard is temporarily unavailable. Tap Retry.');
       } finally {
+        window.clearTimeout(timeoutId);
         setLoading(false);
       }
     }, query.trim() ? 260 : 0);
 
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [query, sessionToken]);
+  }, [query, sessionToken, retryTick]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minHeight: 0 }}>
@@ -97,8 +105,18 @@ export const LeaderboardPanel: React.FC<{
         </div>
       )}
       {!loading && error && (
-        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#B91C1C', padding: '12px', textAlign: 'center' }}>
-          {error}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '14px' }}>
+          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#B91C1C', textAlign: 'center' }}>
+            {error}
+          </div>
+          <button
+            type="button"
+            className="btn-emerald"
+            style={{ padding: '6px 14px', fontSize: '0.76rem', borderRadius: '10px' }}
+            onClick={() => setRetryTick((t) => t + 1)}
+          >
+            Retry
+          </button>
         </div>
       )}
       {!loading && !error && top100.length === 0 && (

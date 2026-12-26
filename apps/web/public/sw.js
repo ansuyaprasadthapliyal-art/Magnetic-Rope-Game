@@ -1,6 +1,6 @@
 importScripts('/sw-shell.js');
-const SHELL_CACHE = `mrg-shell-v9-${self.MRG_SHELL.version}`;
-const RUNTIME_CACHE = `mrg-runtime-v9-${self.MRG_SHELL.version}`;
+const SHELL_CACHE = `mrg-shell-v10-${self.MRG_SHELL.version}`;
+const RUNTIME_CACHE = `mrg-runtime-v10-${self.MRG_SHELL.version}`;
 const VALID_CACHES = new Set([SHELL_CACHE, RUNTIME_CACHE]);
 const MAX_RUNTIME_ENTRIES = 80;
 const APP_SHELL_ASSETS = [
