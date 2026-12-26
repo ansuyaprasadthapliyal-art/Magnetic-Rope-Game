@@ -208,13 +208,64 @@ export function registerWorkerAuthRoutes(app: Hono<{ Bindings: Env }>): void {
     const raw = await deps.store.get(`user:profile:${claims.sub}`);
     const profile = raw
       ? JSON.parse(raw)
-      : { id: claims.sub, playerUid: null, username: claims.username, avatarUrl: null, mmr: 1000, wins: 0, losses: 0 };
+      : {
+          id: claims.sub,
+          playerUid: null,
+          username: claims.username,
+          avatarUrl: null,
+          country: 'IN',
+          mmr: 1000,
+          wins: 0,
+          losses: 0,
+          provider: 'GUEST',
+        };
 
+    let changed = false;
     if (deps.sql) {
-      const uid = await ensureUserPlayerUid(deps.sql, claims.sub);
-      if (uid && profile.playerUid !== uid) {
-        profile.playerUid = uid;
-        await deps.store.set(`user:profile:${claims.sub}`, JSON.stringify(profile), 86400 * 30);
+      try {
+        await ensureFriendsAndUidSchema(deps.sql);
+        const rows = (await deps.sql`
+          SELECT player_uid::text AS uid, username, avatar_url, country
+          FROM users
+          WHERE id = ${claims.sub}::uuid
+          LIMIT 1
+        `) as Array<{
+          uid: string | null;
+          username: string | null;
+          avatar_url: string | null;
+          country: string | null;
+        }>;
+        if (rows.length > 0) {
+          const row = rows[0];
+          const uid = row.uid || (await ensureUserPlayerUid(deps.sql, claims.sub));
+          if (uid && profile.playerUid !== uid) {
+            profile.playerUid = uid;
+            changed = true;
+          }
+          if (row.username && profile.username !== row.username) {
+            profile.username = row.username;
+            changed = true;
+          }
+          if (row.avatar_url && !profile.avatarUrl) {
+            profile.avatarUrl = row.avatar_url;
+            changed = true;
+          }
+          if (row.country && profile.country !== row.country) {
+            profile.country = row.country;
+            changed = true;
+          }
+        } else {
+          const uid = await ensureUserPlayerUid(deps.sql, claims.sub);
+          if (uid && profile.playerUid !== uid) {
+            profile.playerUid = uid;
+            changed = true;
+          }
+        }
+        if (changed) {
+          await deps.store.set(`user:profile:${claims.sub}`, JSON.stringify(profile), 86400 * 365);
+        }
+      } catch {
+        // Return cached profile cleanly on transient DB error.
       }
     }
 

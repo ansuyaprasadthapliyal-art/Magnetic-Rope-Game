@@ -169,7 +169,7 @@ export const LeaderboardPanel: React.FC<{
       )}
 
       {!loading && !error && top100.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', flex: 1, minHeight: 0, maxHeight: '58dvh', paddingRight: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', flex: '1 1 0', minHeight: 0, paddingRight: '4px', paddingBottom: '12px' }}>
           {top100.map((p) => {
             const isMe = Boolean(currentUserId && p.id === currentUserId);
             const medalBg =

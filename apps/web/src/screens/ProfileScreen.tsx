@@ -85,6 +85,49 @@ export const ProfileScreen: React.FC<{
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [recoveryCopied, setRecoveryCopied] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [uidSyncing, setUidSyncing] = useState(false);
+
+  const handleRetryUidSync = async () => {
+    if (!sessionToken || uidSyncing) return;
+    setUidSyncing(true);
+    setRecoveryError(null);
+    try {
+      const res = await fetch(`${getDefaultApiBase()}/v1/me`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        setRecoveryError('Session expired — please sign out and tap Play Online again.');
+        return;
+      }
+      if (!res.ok) {
+        setRecoveryError(`Could not sync UID (HTTP ${res.status}). Tap to retry.`);
+        return;
+      }
+      const data = (await res.json()) as { user?: Partial<AuthUserProfile> };
+      if (data.user?.playerUid) {
+        // Persist refreshed profile so UID shows immediately on reload too.
+        try {
+          const raw = localStorage.getItem('mrg_auth_session');
+          if (raw) {
+            const parsed = JSON.parse(raw) as { token?: string; user?: AuthUserProfile };
+            localStorage.setItem(
+              'mrg_auth_session',
+              JSON.stringify({ ...parsed, user: { ...parsed.user, ...data.user } })
+            );
+          }
+        } catch {}
+        window.location.reload();
+      } else {
+        setRecoveryError('UID is still syncing on server. Please try again in a moment.');
+      }
+    } catch {
+      setRecoveryError('Network error while syncing UID.');
+    } finally {
+      setUidSyncing(false);
+    }
+  };
 
   const handleLoadRecoveryCode = async (rotate = false) => {
     if (!sessionToken || recoveryBusy) return;
@@ -95,6 +138,7 @@ export const ProfileScreen: React.FC<{
       return;
     }
     setRecoveryBusy(true);
+    setRecoveryError(null);
     try {
       const url = rotate
         ? `${getDefaultApiBase()}/v1/me/recovery-code/rotate`
@@ -103,16 +147,29 @@ export const ProfileScreen: React.FC<{
         method: rotate ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
-      if (!res.ok) return;
+      if (res.status === 401) {
+        setRecoveryError('Session expired — sign out and tap Play Online to refresh.');
+        return;
+      }
+      if (res.status === 404) {
+        setRecoveryError('Account not found on server yet — tap UID to sync.');
+        return;
+      }
+      if (!res.ok) {
+        setRecoveryError(`Could not load Recovery Code (HTTP ${res.status}). Tap to retry.`);
+        return;
+      }
       const data = (await res.json()) as { recoveryCode?: string };
       if (data.recoveryCode) {
         setRecoveryCode(data.recoveryCode);
         void navigator.clipboard?.writeText(data.recoveryCode).catch(() => {});
         setRecoveryCopied(true);
         window.setTimeout(() => setRecoveryCopied(false), 1800);
+      } else {
+        setRecoveryError('No Recovery Code returned. Please try again.');
       }
     } catch {
-      // Non-fatal
+      setRecoveryError('Network error — check your connection and tap again.');
     } finally {
       setRecoveryBusy(false);
     }
@@ -257,18 +314,24 @@ export const ProfileScreen: React.FC<{
                       {uidCopied ? 'UID Copied ✓' : `UID: ${authUser.playerUid}`}
                     </button>
                   ) : (
-                    <span
+                    <button
+                      type="button"
+                      disabled={uidSyncing}
+                      onClick={() => void handleRetryUidSync()}
+                      title="Tap to refresh your 8-digit Player UID"
                       style={{
                         fontSize: '0.66rem',
                         fontWeight: 700,
-                        color: 'var(--ink-muted)',
+                        color: '#0B7A5C',
                         background: 'rgba(11, 74, 62, 0.08)',
+                        border: '1px solid rgba(11, 74, 62, 0.18)',
                         borderRadius: '999px',
                         padding: '2px 8px',
+                        cursor: 'pointer',
                       }}
                     >
-                      UID: Syncing…
-                    </span>
+                      {uidSyncing ? 'UID: Syncing…' : 'UID: Tap to Sync ↻'}
+                    </button>
                   )
                 )}
               </div>
@@ -580,6 +643,11 @@ export const ProfileScreen: React.FC<{
                   </button>
                 )}
               </div>
+              {authUser && recoveryError && (
+                <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#B91C1C', lineHeight: 1.35 }}>
+                  {recoveryError}
+                </div>
+              )}
               {authUser && recoveryCode && (
                 <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#92400E', lineHeight: 1.35 }}>
                   Keep this code private — anyone with this code can restore your account. Tap <strong>Regenerate Code</strong> if it is ever shared by mistake.
