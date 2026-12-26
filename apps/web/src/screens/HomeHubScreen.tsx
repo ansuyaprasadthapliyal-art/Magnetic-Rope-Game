@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { RopeSize, SurfaceTheme } from '@mrg/physics';
 import { SpriteIcon } from '../components/SpriteIcon';
+import { AboutUsContent } from '../components/AboutUsModal';
 import type { IncomingRoomInvite } from '../engine/invites';
 import {
   xpNeededForLevel,
@@ -76,6 +77,7 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAboutUs, setShowAboutUs] = useState(false);
   const [tipBanner, setTipBanner] = useState<string | null>(null);
 
   const rankInfo = getRankProgress(progression.level);
@@ -717,10 +719,27 @@ export const HomeHubScreen: React.FC<HomeHubScreenProps> = ({
             >
               Account &amp; Sign Out
             </button>
+            <button
+              type="button"
+              className="btn-cream"
+              onClick={() => {
+                setShowSettings(false);
+                setShowAboutUs(true);
+              }}
+            >
+              About Us
+            </button>
             <button type="button" className="btn-emerald" onClick={() => setShowSettings(false)}>
               Done
             </button>
           </div>
+        </HubDialog>
+      )}
+
+      {/* About Us Modal */}
+      {showAboutUs && (
+        <HubDialog label="About Us" close={() => setShowAboutUs(false)}>
+          <AboutUsContent onClose={() => setShowAboutUs(false)} />
         </HubDialog>
       )}
     </>

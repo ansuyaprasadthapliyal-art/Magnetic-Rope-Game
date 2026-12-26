@@ -850,6 +850,16 @@ Local acceptance, December 25: The app now waits for the player profile before j
 
 ---
 
+## About Us Modal in Settings (December 26, 2026)
+- Added `apps/web/public/assets/team/shivam-thapliyal.jpg` (cap photo) and `apps/web/public/assets/team/nibedan-pati.jpg` (red shirt photo).
+- Created `apps/web/src/components/AboutUsModal.tsx` (`AboutUsContent`) with circular avatars (`border-radius: 50%; object-fit: cover; object-position: center 20%;`):
+  - **Shivam Thapliyal — Creator & Sole Developer:** Featured card with 6-section resume breakdown covering Frontend & UI/UX, Physics Engine & AI Bots, Backend & Real-Time Multiplayer, Database/Caching/Security, Progression & Game Polish, and Architecture & Delivery.
+  - **Nibedan Pati — Publisher & Promotion:** Compact card explicitly noting Google Play Store publishing and app promotion only.
+- Wired **About Us** button into Settings inside `apps/web/src/screens/HomeHubScreen.tsx` using `<HubDialog label="About Us">` and styled in `apps/web/src/styles/02-home.css`.
+- **Verification & Deploy:** `@mrg/web` typecheck, tests (`108/108`), build (`dist/assets/index-CduV73Ny.js`, `index-DlCmoYp5.css`) PASS. Deployed to `https://171995e1.magnetic-rope-game.pages.dev` (`https://magnetic-rope-game.pages.dev`).
+
+---
+
 PR 1 follow-up: regression coverage and remaining review fixes
 
 Base: `18a850a25619cb18d72d6d846268062371601636`. The three maintainer batches already addressed most of the review. Remaining work:
